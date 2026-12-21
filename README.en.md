@@ -7,12 +7,15 @@ Aizelin project 10: lock-free algorithms proved in Rocq. Scoping: [docs/cadrage.
 ## Status
 - `spec/Treiber.v`: Treiber stack in a sequentially consistent interleaving model (atomic steps: head load, node allocation, node read, CAS), axiom-free. Proved: invariant (memory reads as the abstract stack), `lin_legal` and `history_legal` (the sequence of linearization points is a legal run of the sequential stack, with the returned results), `protocol` (per thread: call, linearization point of the same operation, return of the same result), `nodes_write_once` and `head_changes_only_at_lin` (obligations to carry over to weak memory).
 - `spec/TestTreiber.v`: computed runs and exhaustive exploration of bounded interleavings (`vm_compute`): 3 threads (push, push, pop) up to 14 steps, 2 threads with two operations each up to 18 steps.
+- `spec/Spsc.v`: bounded SPSC queue (ring of `N` cells, counters `rd` and `wr` with a single writer each), same model, axiom-free. Proved: invariant (ring window = abstract queue, capacity `N`), `lin_legal`, `history_legal`, `abstraction_correct`, `capacity`, `protocol` (per role), write discipline (`rd_written_by_consumer`, `wr_written_by_producer`, `ring_written_by_producer`).
+- `spec/TestSpsc.v`: computed runs (full queue, empty queue, reused ring, interleaving that sees the empty queue) and exhaustive breadth-first exploration with a seen-state set: all interleavings of one producer (3 or 4 values) and one consumer (3 or 4 dequeues) for `N` = 1, 2, 3 (643, 599, 1305 states); the invariant and the legality of each linearization point are checked at every step.
+- `spec/Progress.v`: progress of the Treiber stack, axiom-free, through a potential `phi`. `phi_descent` and `at_most_4_steps`: without a linearization point a thread takes at most 4 steps; `busy_thread_lin`: a thread taking more than 4 steps sees a linearization point; `no_return_bound` and `some_op_returns`: for `nb` threads, any segment without an operation return has at most `4 nb (nb + 1)` steps.
 
 ## Building
 `bash scripts/build.sh` (Rocq 9.2, opam switch `riscv-verified`, under `scripts/rocq-guard.py`); documentation: `python3 scripts/check-docs.py`.
 
 ## Limits
-Sequential consistency only: the step to the C11 memory model is not done (see [docs/cadrage.en.md](docs/cadrage.en.md#bridge-to-c11)). Nodes are never freed or reused (no memory reclamation, no ABA); one node is allocated per push attempt. Progress (lock-freedom) is not proved. No executable code: the model is a specification.
+Sequential consistency only: the step to the C11 memory model is not done (see [docs/cadrage.en.md](docs/cadrage.en.md#bridge-to-c11)). Nodes are never freed or reused (no memory reclamation, no ABA); one node is allocated per push attempt. Progress is proved over execution segments (step bounds), not as a property of infinite executions; the SPSC queue has no progress theorem. No executable code: the model is a specification.
 
 ## License
 [Apache License 2.0](LICENSE): free use, commercial included; patent grant included.

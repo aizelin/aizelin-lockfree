@@ -3,13 +3,26 @@
 **Français** · [English](cadrage.en.md)
 
 ## Périmètre
-Pile de Treiber, première brique. Modèle : états `cfg` (tête, tas de nœuds écrits une fois, états des fils), pas atomiques par fil (`stepI`), ordonnanceur arbitraire (`step` : un fil quelconque avance). Fantôme `ab` : pile séquentielle abstraite, mise à jour par la spécification `seq_apply` au seul point de linéarisation de l'opération (CAS réussi de push ou de pop, lecture d'une tête nulle pour un pop sur pile vide).
+Pile de Treiber, puis file SPSC bornée, puis progression de Treiber. Modèle : états `cfg` (tête, tas de nœuds écrits une fois, états des fils), pas atomiques par fil (`stepI`), ordonnanceur arbitraire (`step` : un fil quelconque avance). Fantôme `ab` : pile séquentielle abstraite, mise à jour par la spécification `seq_apply` au seul point de linéarisation de l'opération (CAS réussi de push ou de pop, lecture d'une tête nulle pour un pop sur pile vide).
 
 ## Énoncés (`spec/Treiber.v`, sans axiome)
 - `inv_run` : invariant sur toute exécution ; `abstraction_correct` : la liste chaînée depuis la tête est la pile fantôme.
 - `lin_legal` : à chaque point de linéarisation, le résultat rendu est celui de la pile séquentielle sur la pile fantôme.
 - `history_legal` : la suite des points de linéarisation, rejouée depuis la pile vide, est une exécution séquentielle légale qui aboutit à la pile fantôme.
 - `protocol` : pour chaque fil, les événements suivent Call, Lin (même opération), Ret (même résultat), cycliquement. Le point de linéarisation d'une opération est donc entre son appel et son retour : si un retour précède un appel, le point du premier précède celui du second. Avec `history_legal`, c'est la linéarisabilité au sens de Herlihy et Wing.
+
+## File SPSC (`spec/Spsc.v`, sans axiome)
+Anneau de `N` cases `buf`, compteurs non bornés `rd` (écrit par le seul consommateur) et `wr` (écrit par le seul producteur) ; case de l'indice `i` : `i mod N` (le débordement des mots machine n'est pas modélisé). Pas atomiques : lecture d'un compteur, lecture ou écriture d'une case. Fantôme `ab` : file séquentielle de capacité `N` (`qapply`, un enfilage sur file pleine rend `Full`). Points de linéarisation : écriture de `wr` (enfilage réussi), lecture de `rd` qui voit `wr - rd >= N` (file pleine), lecture de `wr` égale à `rd` (défilage vide), écriture de `rd` (défilage réussi).
+- Invariant : `rd <= wr <= rd + N`, `length ab = wr - rd`, `ab[i] = buf[(rd + i) mod N]`, plus un invariant par état de chaque fil (le producteur écrit une case hors de la fenêtre ; le consommateur lit une case de la fenêtre).
+- `inv_run`, `lin_legal`, `history_legal`, `abstraction_correct`, `capacity`, `protocol` (rôles `Producer`/`Consumer`) : mêmes énoncés que pour Treiber.
+- Discipline d'écriture : `rd` ne change qu'au point de linéarisation d'un défilage réussi, `wr` qu'à celui d'un enfilage réussi, l'anneau n'est écrit que par le producteur (`rd_written_by_consumer`, `wr_written_by_producer`, `ring_written_by_producer`). Ce sont les obligations à reprendre en mémoire faible : écriture de case en relaxed avant un release sur `wr`, lecture de `wr` en acquire (et symétriquement pour `rd`).
+- Tests (`spec/TestSpsc.v`) : exploration en largeur de tous les entrelacements d'un producteur et d'un consommateur à scripts bornés, ensemble d'états vus par table de hachage ; vérifie à chaque pas l'invariant en clair et que chaque point de linéarisation est un pas de la file séquentielle.
+
+## Progression de Treiber (`spec/Progress.v`, sans axiome)
+Potentiel `phi h s` d'un fil dans l'état `s` pour la tête `h` : 4 (résultat à rendre), 3 (au repos), 2 (avant la lecture de la tête), 1 ou 4 (tête lue égale ou non à la tête courante, avant allocation ou lecture de nœud), 0 ou 3 (avant un CAS qui réussirait ou échouerait). Sans point de linéarisation la tête ne change pas et chaque pas d'un fil fait baisser son potentiel d'au moins 1 (un CAS qui échoue renvoie au chargement de la tête, de potentiel plus bas).
+- `phi_descent`, `at_most_4_steps` : dans un segment sans point de linéarisation, un fil fait au plus 4 pas. `busy_thread_lin` : un fil qui fait plus de 4 pas dans un segment y voit un point de linéarisation, c'est-à-dire qu'une opération concurrente (ou la sienne) s'est linéarisée.
+- `W_descent`, `no_return_bound`, `some_op_returns` : pour `nb` fils, le poids `W` (somme, sur les fils qui n'ont pas fini, de `4 nb + phi`) baisse strictement à chaque pas qui ne rend pas de résultat (un point de linéarisation retire `4 nb` au fil linéarisé et en ajoute au plus 4 à chacun des autres) ; donc un segment sans retour d'opération a au plus `4 nb (nb + 1)` pas.
+- Segments finis seulement (`seg`, depuis une configuration quelconque) ; preuve constructive, sans argument d'infini. Pas de théorème analogue pour la file SPSC (elle est sans attente, sauf boucles d'attente de l'appelant sur `Full` et `Empty`, qui ne font pas partie du modèle).
 
 ## Choix de modèle
 - Un nœud est alloué à chaque tentative de push (écrit une fois, jamais modifié) : le tas est monotone, l'invariant se réduit à une liste chaînée inductive (`Stk`), sans mutation de nœud privé ni raisonnement d'acyclicité. La variante classique (un nœud alloué une fois, champ suivant réécrit à chaque tentative) demande un invariant de nœud privé en plus.
@@ -22,4 +35,4 @@ Hors périmètre, non prouvé. Ce que le modèle isole pour une preuve ultérieu
 Vérifications manuelles de Treiber, Michael-Scott et de files MPMC sous C11 par Iris/iRC11 (PLDI 2024 et 2025) ; aucun outil de synthèse trouvé.
 
 ## Suite possible
-File SPSC, file de Michael-Scott (point de linéarisation non fixe : l'aide entre fils), progression (lock-freedom : un CAS qui échoue implique qu'un autre a réussi), variante à nœud réutilisé.
+File de Michael-Scott (point de linéarisation non fixe : l'aide entre fils), progression en exécution infinie (flux), variante à nœud réutilisé, pont C11 de la file SPSC.
