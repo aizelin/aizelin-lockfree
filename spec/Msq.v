@@ -203,3 +203,135 @@ Proof.
   - intro t; exact Logic.I.
   - intros t u n m _ H; discriminate.
 Qed.
+
+(* ---------- Lemmes sur la chaîne ---------- *)
+Lemma eqb_eq' a b : Nat.eqb a b = true -> a = b. Proof. apply Nat.eqb_eq. Qed.
+
+Lemma Linked_ext h h' l : (forall a, In a l -> h a = h' a) -> Linked h l -> Linked h' l.
+Proof.
+  induction l as [|a l IH]; intros E L; [exact L|].
+  destruct l as [|b r].
+  - destruct L as [v L]. exists v. rewrite <- (E a (or_introl eq_refl)). exact L.
+  - destruct L as [[v Hv] [Hb L]]. split; [|split].
+    + exists v. rewrite <- (E a (or_introl eq_refl)). exact Hv.
+    + exact Hb.
+    + apply IH; [intros x Hx; apply E; right; exact Hx | exact L].
+Qed.
+
+Lemma Linked_in h l a : Linked h l -> In a l -> exists p, h a = Some p.
+Proof.
+  induction l as [|a' l IH]; intros L Hin; [contradiction|].
+  destruct l as [|b r].
+  - destruct L as [v L]. destruct Hin as [<-|[]]. eauto.
+  - destruct L as [[v Hv] [Hb L]]. destruct Hin as [<-|Hin]; [eauto | exact (IH L Hin)].
+Qed.
+
+Lemma Linked_next_in h l a w x : Linked h l -> In a l -> h a = Some (w, x) -> x <> 0 -> In x l.
+Proof.
+  induction l as [|a' l IH]; intros L Hin Ha Hx; [contradiction|].
+  destruct l as [|b r].
+  - destruct L as [v L]. destruct Hin as [<-|[]]. rewrite L in Ha. injection Ha as <- <-. contradiction.
+  - destruct L as [[v Hv] [Hb L]]. destruct Hin as [<-|Hin].
+    + rewrite Hv in Ha. injection Ha as <- <-. right; left; reflexivity.
+    + right. exact (IH L Hin Ha Hx).
+Qed.
+
+Lemma Linked_last h l u : Linked h l -> In u l -> (exists v, h u = Some (v, 0)) -> exists pre, l = pre ++ [u].
+Proof.
+  induction l as [|a' l IH]; intros L Hin [v Hv]; [contradiction|].
+  destruct l as [|b r].
+  - destruct Hin as [<-|[]]. exists []; reflexivity.
+  - destruct L as [[v' Hv'] [Hb L]]. destruct Hin as [<-|Hin].
+    + rewrite Hv in Hv'. injection Hv' as <- Hb'. exfalso; apply Hb; auto.
+    + destruct (IH L Hin (ex_intro _ v Hv)) as [pre Hp]. exists (a' :: pre). simpl; rewrite <- Hp; reflexivity.
+Qed.
+
+Lemma Linked_tail h p l : Linked h (p :: l) -> l <> [] -> Linked h l.
+Proof. intros L N. destruct l as [|b r]; [contradiction | exact (proj2 (proj2 L))]. Qed.
+
+Lemma Linked_succ h pre a post w x : Linked h (pre ++ a :: post) -> h a = Some (w, x) -> x <> 0 -> exists post', post = x :: post'.
+Proof.
+  induction pre as [|p pre IH]; intros L Ha Hx.
+  - destruct post as [|b r].
+    + destruct L as [v L]. rewrite L in Ha. injection Ha as <- <-. contradiction.
+    + destruct L as [[v Hv] _]. rewrite Hv in Ha. injection Ha as <- <-. exists r; reflexivity.
+  - apply IH; [|exact Ha|exact Hx]. eapply Linked_tail; [exact L | destruct pre; discriminate].
+Qed.
+
+Lemma Linked_snoc h l u w n v : Linked h (l ++ [u]) -> NoDup (l ++ [u]) -> h u = Some (w, 0) -> h n = Some (v, 0) -> n <> 0 ->
+  ~ In n (l ++ [u]) -> Linked (hset h u (w, n)) (l ++ [u; n]).
+Proof.
+  induction l as [|a l IH]; intros L ND Hu Hn Hn0 Nin.
+  - simpl. split; [|split; [exact Hn0|]].
+    + exists w. unfold hset; rewrite Nat.eqb_refl; reflexivity.
+    + exists v. unfold hset. destruct (Nat.eqb u n) eqn:Q; [apply eqb_eq' in Q; exfalso; apply Nin; left; auto | exact Hn].
+  - assert (Hau : a <> u).
+    { intro E; subst a. inversion ND as [|? ? Hna _]; subst. apply Hna. apply in_or_app. right; left; reflexivity. }
+    assert (Hnd : NoDup (l ++ [u])) by (inversion ND; assumption).
+    assert (Hnin : ~ In n (l ++ [u])) by (intro; apply Nin; right; assumption).
+    assert (IH' := IH (Linked_tail _ _ _ L (fun H => app_cons_not_nil _ _ _ (eq_sym H))) Hnd Hu Hn Hn0 Hnin).
+    destruct l as [|b l'].
+    + simpl in L |- *. destruct L as [[v' Hv'] [Hb L]]. split; [|split; [exact Hb | exact IH']].
+      exists v'. unfold hset. destruct (Nat.eqb u a) eqn:Q; [apply eqb_eq' in Q; congruence | exact Hv'].
+    + simpl in L |- *. destruct L as [[v' Hv'] [Hb L]]. split; [|split; [exact Hb | exact IH']].
+      exists v'. unfold hset. destruct (Nat.eqb u a) eqn:Q; [apply eqb_eq' in Q; congruence | exact Hv'].
+Qed.
+
+Lemma NoDup_disj {A} (l1 l2 : list A) a : NoDup (l1 ++ l2) -> In a l1 -> In a l2 -> False.
+Proof.
+  induction l1 as [|x l1 IH]; intros ND H1 H2; [contradiction|].
+  inversion ND as [|? ? Hx ND']; subst. destruct H1 as [<-|H1].
+  - apply Hx. apply in_or_app. right; exact H2.
+  - exact (IH ND' H1 H2).
+Qed.
+
+(* ---------- Lemmes sur le tas ---------- *)
+Lemma val_hmono h h' a p : hmono h h' -> h a = Some p -> val h' a = val h a.
+Proof.
+  intros M H. destruct p as [v y]. destruct (M a v y H) as (y' & H' & _).
+  unfold val; rewrite H, H'; reflexivity.
+Qed.
+
+Lemma hmono_fresh h a x : h a = None -> hmono h (hset h a x).
+Proof.
+  intros Ha b v y H. exists y; split; [|auto]. unfold hset.
+  destruct (Nat.eqb a b) eqn:Q; [apply eqb_eq' in Q; subst; congruence | exact H].
+Qed.
+
+Lemma hmono_null h u w n : h u = Some (w, 0) -> hmono h (hset h u (w, n)).
+Proof.
+  intros Hu b v y H. unfold hset. destruct (Nat.eqb u b) eqn:Q.
+  - apply eqb_eq' in Q; subst. rewrite Hu in H. injection H as <- <-. exists n; split; [reflexivity | intro; congruence].
+  - exists y; split; [exact H | auto].
+Qed.
+
+Lemma priv_some c s n : tinv c s -> privn s = Some n -> hp c n <> None.
+Proof.
+  intros T P. destruct s as [|[v|] p|o a b|o r]; simpl in P; try discriminate;
+    destruct p; simpl in P; try discriminate; injection P as <-; simpl in T;
+    try contradiction; destruct T as [T _]; rewrite T; discriminate.
+Qed.
+
+(* un état de fil [s] qui n'est pas [Idle]... : conservation de tinv par évolution compatible *)
+Lemma tinv_pres c c' s : tinv c s -> hmono (hp c) (hp c') ->
+  (forall n, privn s = Some n -> hp c' n = hp c n) ->
+  (forall n, privn s = Some n -> In n (ns c') -> In n (ns c)) ->
+  (forall a, In a (ns c) -> In a (ns c')) ->
+  (forall h, Before c h -> Before c' h) -> tinv c' s.
+Proof.
+  intros T M H2 H3 H4 H5.
+  destruct s as [|[v|] p|o a b|o r]; simpl in T |- *; try exact T;
+    try (destruct p; simpl in T |- *; try contradiction; try exact Logic.I).
+  - (* EnT *) destruct T as [A B]. rewrite (H2 _ eq_refl). split; [exact A | intro Hn; apply B; exact (H3 _ eq_refl Hn)].
+  - destruct T as (A & B & C). rewrite (H2 _ eq_refl). split; [exact A | split; [intro Hn; apply B; exact (H3 _ eq_refl Hn) | exact (H4 _ C)]].
+  - destruct T as (A & B & C). rewrite (H2 _ eq_refl). split; [exact A | split; [intro Hn; apply B; exact (H3 _ eq_refl Hn) | exact (H4 _ C)]].
+  - destruct T as (A & B & C). rewrite (H2 _ eq_refl). split; [exact A | split; [intro Hn; apply B; exact (H3 _ eq_refl Hn) | exact (H4 _ C)]].
+  - exact (H5 _ T).
+  - destruct T as (B & X & (w & Hw) & (y & Hy)). split; [exact (H5 _ B) | split; [exact X | split]].
+    + destruct (M _ _ _ Hw) as (y' & H' & E). exists w; rewrite H', (E X); reflexivity.
+    + destruct (M _ _ _ Hy) as (y' & H' & E). exists y'. rewrite (val_hmono _ _ _ _ M Hy), H'. reflexivity.
+  - destruct T as (B & X & (w & Hw) & (y & Hy)). split; [exact (H5 _ B) | split; [exact X | split]].
+    + destruct (M _ _ _ Hw) as (y' & H' & E). exists w; rewrite H', (E X); reflexivity.
+    + destruct (M _ _ _ Hy) as (y' & H' & E). exists y'. rewrite H'; reflexivity.
+  - destruct o; [exact (H4 _ T) | contradiction].
+Qed.
