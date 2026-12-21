@@ -558,3 +558,131 @@ Proof.
     pose proof (i_nodup c I) as ND. rewrite E5 in ND.
     refine (NoDup_disj _ _ h ND Hin _). rewrite Hz. apply in_or_app. right. left. exact (eq_sym Ez).
 Qed.
+
+(* ---------- Spécification d'un pas ---------- *)
+Lemma Before_in c h : Before c h -> In h (ns c).
+Proof.
+  intros (pre & post & E & Hin). rewrite E. apply in_or_app.
+  destruct (in_app_or _ _ _ Hin) as [H|[H|[]]]; [left; exact H | right; left; exact H].
+Qed.
+
+Definition sp (c : cfg) (l : lab) (c' : cfg) : Prop :=
+  Inv c' /\
+  (forall u o r, l = LLin u o r -> qapply o (ab c) = (r, ab c')) /\
+  (match l with LLin _ _ _ => True | _ => ab c' = ab c /\ hd c' = hd c /\ ns c' = ns c end) /\
+  hmono (hp c) (hp c') /\
+  (hp c' = hp c \/
+   (exists w, hp c' = hset (hp c) (nxt c) (w, 0) /\ hp c (nxt c) = None) \/
+   (exists a w n, hp c a = Some (w, 0) /\ hp c' = hset (hp c) a (w, n) /\ n <> 0 /\ exists u v, l = LLin u (Enq v) Ack)) /\
+  (hd c' = hd c \/ exists u v, l = LLin u Deq (Val v)).
+
+Lemma sp_tau c t s tl' l : Inv c -> tinv c s -> (privn s = None \/ privn s = privn (th c t)) -> In tl' (ns c) ->
+  (forall u o r, l <> LLin u o r) ->
+  sp c l (mk (hd c) tl' (hp c) (nxt c) (upd (th c) t s) (ns c) (ab c)).
+Proof.
+  intros I T P Hin NL. unfold sp. refine (conj _ (conj _ (conj _ (conj _ (conj _ _))))).
+  - exact (inv_th c t s tl' I T P Hin).
+  - intros u o r e. exfalso. exact (NL u o r e).
+  - destruct l as [x y|x y z|x y|x]; try (exfalso; exact (NL x y z eq_refl)); cbn; repeat (first [reflexivity | split]).
+  - apply hmono_refl.
+  - left. reflexivity.
+  - left. reflexivity.
+Qed.
+
+Lemma stepI_spec c t i l c' : Inv c -> stepI c t i = Some (l, c') -> sp c l c'.
+Proof.
+  intros I S. unfold stepI in S.
+  destruct (th c t) as [|[v|] [|n|n u|n u|n u x | | h|h x|h x v0]|o n u|o r] eqn:E; try discriminate;
+    pose proof (i_th c I t) as T; rewrite E in T; try cbn [tinv] in T.
+  - (* Idle *)
+    injection S as <- <-.
+    refine (sp_tau c t _ _ _ I _ _ _ _); [destruct i; exact Logic.I | left; destruct i; reflexivity | exact (i_tl c I) | intros; discriminate].
+  - (* EnAlloc *)
+    injection S as <- <-.
+    assert (Hf : hp c (nxt c) = None) by (apply (i_fresh c I); lia).
+    unfold sp. refine (conj _ (conj _ (conj _ (conj _ (conj _ _))))).
+    + exact (inv_alloc c t v I E).
+    + intros; discriminate.
+    + cbn; repeat (first [reflexivity | split]).
+    + apply hmono_fresh; exact Hf.
+    + right; left. exists v. split; [reflexivity | exact Hf].
+    + left; reflexivity.
+  - (* EnT *)
+    injection S as <- <-. destruct T as [A B].
+    refine (sp_tau c t _ _ _ I _ _ _ _); [cbn [tinv]; exact (conj A (conj B (i_tl c I))) | right; rewrite E; reflexivity | exact (i_tl c I) | intros; discriminate].
+  - (* EnN *)
+    destruct T as (A & B & C).
+    destruct (hp c u) as [[w x]|] eqn:Hu; [|discriminate]. injection S as <- <-.
+    destruct (Nat.eqb x 0) eqn:Q.
+    + refine (sp_tau c t _ _ _ I _ _ _ _); [cbn [tinv]; exact (conj A (conj B C)) | right; rewrite E; reflexivity | exact (i_tl c I) | intros; discriminate].
+    + assert (Hx : x <> 0) by (intro; subst x; discriminate).
+      pose proof (Linked_next_in _ _ _ _ _ (i_ns c I) C Hu Hx) as Cx.
+      refine (sp_tau c t _ _ _ I _ _ _ _); [cbn [tinv]; exact (conj A (conj B Cx)) | right; rewrite E; reflexivity | exact (i_tl c I) | intros; discriminate].
+  - (* EnC *)
+    destruct T as (A & B & C).
+    destruct (hp c u) as [[w x]|] eqn:Hu; [|discriminate].
+    destruct (Nat.eqb x 0) eqn:Q; injection S as <- <-.
+    + apply eqb_eq' in Q; subst x.
+      assert (n0 : n <> 0) by (intro; subst n; rewrite (i_null c I) in A; discriminate).
+      unfold sp. refine (conj _ (conj _ (conj _ (conj _ (conj _ _))))).
+      * exact (inv_encas c t v n u w I E Hu).
+      * intros u0 o r e. injection e as <- <- <-. cbn [ab]. reflexivity.
+      * exact Logic.I.
+      * apply hmono_null; exact Hu.
+      * right; right. exists u, w, n. split; [exact Hu | split; [reflexivity | split; [exact n0 | exists t, v; reflexivity]]].
+      * left; reflexivity.
+    + refine (sp_tau c t _ _ _ I _ _ _ _); [cbn [tinv]; exact (conj A B) | right; rewrite E; reflexivity | exact (i_tl c I) | intros; discriminate].
+  - (* EnH *)
+    destruct T as (A & B & C). injection S as <- <-.
+    refine (sp_tau c t _ _ _ I _ _ _ _); [cbn [tinv]; exact (conj A B) | right; rewrite E; reflexivity | | intros; discriminate].
+    destruct (Nat.eqb (tl c) u); [exact C | exact (i_tl c I)].
+  - (* DqH *)
+    injection S as <- <-.
+    refine (sp_tau c t _ _ _ I _ _ _ _); [| left; reflexivity | exact (i_tl c I) | intros; discriminate].
+    cbn [tinv]. destruct (i_hd c I) as (pre & post & H1 & _). exists pre, post. split; [exact H1 | apply in_or_app; right; left; reflexivity].
+  - (* DqN *)
+    destruct (hp c h) as [[w x]|] eqn:Hh; [|discriminate].
+    destruct (Nat.eqb x 0) eqn:Q.
+    + apply eqb_eq' in Q; subst x. injection S as <- <-.
+      pose proof (dqn_empty c h w I T Hh) as Hab.
+      replace (snd match ab c with [] => (Empty, []) | v1 :: r1 => (Val v1, r1) end) with (ab c) by (rewrite Hab; reflexivity).
+      unfold sp. refine (conj _ (conj _ (conj _ (conj _ (conj _ _))))).
+      * exact (inv_th c t (Rt Deq Empty) (tl c) I Logic.I (or_introl eq_refl) (i_tl c I)).
+      * intros u0 o r e. injection e as <- <- <-. cbn [ab]. rewrite Hab. reflexivity.
+      * exact Logic.I.
+      * apply hmono_refl.
+      * left; reflexivity.
+      * left; reflexivity.
+    + injection S as <- <-.
+      assert (Hx : x <> 0) by (intro; subst x; discriminate).
+      pose proof (Linked_next_in _ _ _ _ _ (i_ns c I) (Before_in c h T) Hh Hx) as Cx.
+      destruct (Linked_in _ _ _ (i_ns c I) Cx) as [[v1 y1] Hy].
+      refine (sp_tau c t _ _ _ I _ _ _ _); [| left; reflexivity | exact (i_tl c I) | intros; discriminate].
+      cbn [tinv]. split; [exact T | split; [exact Hx | split; [exists w; exact Hh | exists y1; unfold val; rewrite Hy; reflexivity]]].
+  - (* DqV *)
+    destruct T as (Bf & Xn & (w & Hw) & (y & Hy)).
+    destruct (hp c x) as [[v1 y1]|] eqn:Hx; [|discriminate]. injection S as <- <-.
+    refine (sp_tau c t _ _ _ I _ _ _ _); [| left; reflexivity | exact (i_tl c I) | intros; discriminate].
+    cbn [tinv]. split; [exact Bf | split; [exact Xn | split; [exists w; exact Hw | exists y1; exact Hx]]].
+  - (* DqC *)
+    destruct (Nat.eqb (hd c) h) eqn:Q.
+    + apply eqb_eq' in Q. injection S as <- <-.
+      destruct (inv_dqcas c t h x v0 I E Q) as (ab' & Hab & I').
+      rewrite Hab. cbn [qapply snd].
+      unfold sp. refine (conj _ (conj _ (conj _ (conj _ (conj _ _))))).
+      * exact I'.
+      * intros u0 o r e. injection e as <- <- <-. cbn [ab]. rewrite Hab. reflexivity.
+      * exact Logic.I.
+      * apply hmono_refl.
+      * left; reflexivity.
+      * right. exists t, v0. reflexivity.
+    + injection S as <- <-.
+      refine (sp_tau c t _ _ _ I _ _ _ _); [exact Logic.I | left; reflexivity | exact (i_tl c I) | intros; discriminate].
+  - (* Sw *)
+    destruct o as [v|]; [|contradiction]. injection S as <- <-.
+    refine (sp_tau c t _ _ _ I _ _ _ _); [exact Logic.I | left; reflexivity | | intros; discriminate].
+    destruct (Nat.eqb (tl c) u); [exact T | exact (i_tl c I)].
+  - (* Rt *)
+    injection S as <- <-.
+    refine (sp_tau c t _ _ _ I _ _ _ _); [exact Logic.I | left; reflexivity | exact (i_tl c I) | intros; discriminate].
+Qed.
