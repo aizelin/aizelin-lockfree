@@ -4,4 +4,4 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="${ROCQ_BIN:-$HOME/.opam/riscv-verified/bin}:$PATH" TERM=dumb
 cd "$root"
-python3 scripts/rocq-guard.py "${GUARD_KB:-6000000}" bash -c "rocq compile -Q spec AizelinLockfree spec/Treiber.v && rocq compile -Q spec AizelinLockfree spec/TestTreiber.v"
+python3 scripts/rocq-guard.py "${GUARD_KB:-6000000}" bash -c "rocq compile -Q spec AizelinLockfree spec/Treiber.v && rocq compile -Q spec AizelinLockfree spec/TestTreiber.v && rocq compile -Q spec AizelinLockfree spec/Spsc.v"
