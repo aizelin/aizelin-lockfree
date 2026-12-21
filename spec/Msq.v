@@ -686,3 +686,190 @@ Proof.
     injection S as <- <-.
     refine (sp_tau c t _ _ _ I _ _ _ _); [exact Logic.I | left; reflexivity | exact (i_tl c I) | intros; discriminate].
 Qed.
+
+Theorem inv_run ls c : run ls c -> Inv c.
+Proof.
+  intro R; induction R as [| ls c l c' R IH St]; [exact inv_init|].
+  destruct St as (t & i & H); exact (proj1 (stepI_spec c t i l c' IH H)).
+Qed.
+
+(* ---------- Linéarisabilité ---------- *)
+(* 1. Chaque point de linéarisation est un pas de la file séquentielle, avec le résultat rendu par l'opération. *)
+Theorem lin_legal c t o r c' : Inv c -> step c (LLin t o r) c' -> qapply o (ab c) = (r, ab c').
+Proof.
+  intros I (t' & i & H). destruct (stepI_spec c t' i _ c' I H) as (_ & L & _).
+  exact (L t o r eq_refl).
+Qed.
+
+Fixpoint lins (ls : list lab) : list (op * res) :=
+  match ls with [] => [] | LLin _ o r :: t => (o, r) :: lins t | _ :: t => lins t end.
+
+Lemma lins_app a b : lins (a ++ b) = lins a ++ lins b.
+Proof. induction a as [|[] ?]; simpl; auto; rewrite IHa; auto. Qed.
+
+Lemma qrun_app a b s : qrun (a ++ b) s = match qrun a s with Some s' => qrun b s' | None => None end.
+Proof.
+  revert s; induction a as [|[o r] a IH]; intro s; simpl; auto.
+  destruct (qapply o s) as [r' s'] eqn:E; destruct (res_eqb r r'); auto.
+Qed.
+
+(* Théorème : dans toute exécution, la suite des points de linéarisation est une exécution légale de la file
+   séquentielle depuis la file vide, et elle aboutit à la file fantôme courante. *)
+Theorem history_legal ls c : run ls c -> qrun (lins ls) [] = Some (ab c).
+Proof.
+  intro R; induction R as [| ls c l c' R IH St]; [reflexivity|].
+  rewrite lins_app, qrun_app, IH.
+  destruct l as [t o | t o r | t r | t]; simpl.
+  - destruct St as (t0 & i & H); destruct (stepI_spec c t0 i _ c' (inv_run _ _ R) H) as (_ & _ & X & _); simpl in X; destruct X as [-> _]; reflexivity.
+  - rewrite (lin_legal c t o r c' (inv_run _ _ R) St); rewrite res_eqb_refl; reflexivity.
+  - destruct St as (t0 & i & H); destruct (stepI_spec c t0 i _ c' (inv_run _ _ R) H) as (_ & _ & X & _); simpl in X; destruct X as [-> _]; reflexivity.
+  - destruct St as (t0 & i & H); destruct (stepI_spec c t0 i _ c' (inv_run _ _ R) H) as (_ & _ & X & _); simpl in X; destruct X as [-> _]; reflexivity.
+Qed.
+
+(* 2. La file fantôme est bien celle de la mémoire : les valeurs des nœuds qui suivent la tête, dans l'ordre de la chaîne. *)
+Theorem abstraction_correct ls c : run ls c ->
+  exists pre post, ns c = pre ++ hd c :: post /\ ab c = map (val (hp c)) post.
+Proof. intro R; exact (i_hd c (inv_run _ _ R)). Qed.
+
+(* 3. Protocole par fil : Call, puis Lin de la même opération, puis Ret du même résultat, cycliquement.
+   Le point de linéarisation d'une opération tombe donc entre son appel et son retour. *)
+Inductive pend := PIdle | PCalled (o : op) | PLined (o : op) (r : res).
+
+Definition ev_step (t : tid) (p : pend) (l : lab) : option pend :=
+  match l with
+  | LCall t' o => if Nat.eqb t t' then match p with PIdle => Some (PCalled o) | _ => None end else Some p
+  | LLin t' o r => if Nat.eqb t t' then match p with PCalled o' => if op_eqb o o' then Some (PLined o r) else None | _ => None end else Some p
+  | LRet t' r => if Nat.eqb t t' then match p with PLined _ r' => if res_eqb r r' then Some PIdle else None | _ => None end else Some p
+  | LTau _ => Some p
+  end.
+
+Fixpoint acc (t : tid) (p : pend) (ls : list lab) : option pend :=
+  match ls with [] => Some p | l :: r => match ev_step t p l with Some p' => acc t p' r | None => None end end.
+
+Lemma acc_app t p a b : acc t p (a ++ b) = match acc t p a with Some p' => acc t p' b | None => None end.
+Proof. revert p; induction a as [|l a IH]; intro p; simpl; auto. destruct (ev_step t p l); auto. Qed.
+
+(* un fil linéarisé mais pas encore revenu (Sw : file en train d'avancer la queue ; Rt : résultat prêt) est en attente du retour *)
+Definition rel (s : tstate) (p : pend) : Prop :=
+  match s, p with
+  | Idle, PIdle => True
+  | Run o _, PCalled o' => o = o'
+  | Sw o _ _, PLined o' r' => o = o' /\ r' = Ack
+  | Rt o r, PLined o' r' => o = o' /\ r = r'
+  | _, _ => False
+  end.
+
+Lemma upd_same {A} (f : nat -> A) t x : upd f t x t = x.
+Proof. unfold upd; rewrite Nat.eqb_refl; reflexivity. Qed.
+Lemma upd_other {A} (f : nat -> A) t u x : Nat.eqb t u = false -> upd f t x u = f u.
+Proof. unfold upd; intro H; rewrite H; reflexivity. Qed.
+
+Lemma rel_tau c t0 s t p : (forall q, rel (th c t0) q -> rel s q) -> rel (th c t) p ->
+  exists p', ev_step t p (LTau t0) = Some p' /\ rel (upd (th c) t0 s t) p'.
+Proof.
+  intros H R. exists p. split; [reflexivity|].
+  destruct (Nat.eqb t0 t) eqn:Q.
+  - apply eqb_eq' in Q; subst t0. rewrite upd_same. apply H. exact R.
+  - rewrite upd_other by exact Q. exact R.
+Qed.
+
+Lemma rel_call c t0 i t p : th c t0 = Idle -> rel (th c t) p ->
+  exists p', ev_step t p (LCall t0 i) = Some p' /\ rel (upd (th c) t0 (Run i (start i)) t) p'.
+Proof.
+  intros E R. cbn [ev_step]. destruct (Nat.eqb t t0) eqn:Q.
+  - apply eqb_eq' in Q; subst t0. rewrite E in R. destruct p; simpl in R; try contradiction.
+    exists (PCalled i). split; [reflexivity|]. rewrite upd_same. reflexivity.
+  - exists p. split; [reflexivity|].
+    rewrite upd_other; [exact R | rewrite Nat.eqb_sym; exact Q].
+Qed.
+
+Lemma rel_lin c t0 o pc0 r s t p : th c t0 = Run o pc0 -> rel s (PLined o r) -> rel (th c t) p ->
+  exists p', ev_step t p (LLin t0 o r) = Some p' /\ rel (upd (th c) t0 s t) p'.
+Proof.
+  intros E Hs R. cbn [ev_step]. destruct (Nat.eqb t t0) eqn:Q.
+  - apply eqb_eq' in Q; subst t0. rewrite E in R. destruct p; simpl in R; try contradiction.
+    subst o0. rewrite op_eqb_refl. exists (PLined o r). split; [reflexivity|]. rewrite upd_same. exact Hs.
+  - exists p. split; [reflexivity|].
+    rewrite upd_other; [exact R | rewrite Nat.eqb_sym; exact Q].
+Qed.
+
+Lemma rel_ret c t0 o r t p : th c t0 = Rt o r -> rel (th c t) p ->
+  exists p', ev_step t p (LRet t0 r) = Some p' /\ rel (upd (th c) t0 Idle t) p'.
+Proof.
+  intros E R. cbn [ev_step]. destruct (Nat.eqb t t0) eqn:Q.
+  - apply eqb_eq' in Q; subst t0. rewrite E in R. destruct p; simpl in R; try contradiction.
+    destruct R as [_ <-]. rewrite res_eqb_refl. exists PIdle. split; [reflexivity|]. rewrite upd_same. exact I.
+  - exists p. split; [reflexivity|].
+    rewrite upd_other; [exact R | rewrite Nat.eqb_sym; exact Q].
+Qed.
+
+Ltac relsame E :=
+  rewrite E; intros q H; destruct q; simpl in H |- *;
+  first [exact H | (destruct H as [A B]; subst; split; reflexivity)].
+
+Lemma stepI_rel c t0 i l c' : stepI c t0 i = Some (l, c') ->
+  forall t p, rel (th c t) p -> exists p', ev_step t p l = Some p' /\ rel (th c' t) p'.
+Proof.
+  intros S t p Hr. unfold stepI in S.
+  destruct (th c t0) as [|[v|] [|n|n u|n u|n u x | | h|h x|h x v0]|o n u|o r] eqn:E; try discriminate.
+  - (* Idle *) injection S as <- <-. exact (rel_call c t0 i t p E Hr).
+  - (* EnAlloc *) injection S as <- <-. refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* EnT *) injection S as <- <-. refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* EnN *)
+    destruct (hp c u) as [[w x]|] eqn:Hu; [|discriminate]. injection S as <- <-.
+    refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* EnC *)
+    destruct (hp c u) as [[w x]|] eqn:Hu; [|discriminate].
+    destruct (Nat.eqb x 0) eqn:Q; injection S as <- <-.
+    + refine (rel_lin c t0 (Enq v) (EnC n u) Ack _ t p E _ Hr). simpl. split; reflexivity.
+    + refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* EnH *) injection S as <- <-. refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* DqH *) injection S as <- <-. refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* DqN *)
+    destruct (hp c h) as [[w x]|] eqn:Hh; [|discriminate].
+    destruct (Nat.eqb x 0) eqn:Q; injection S as <- <-.
+    + refine (rel_lin c t0 Deq (DqN h) Empty _ t p E _ Hr). simpl. split; reflexivity.
+    + refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* DqV *)
+    destruct (hp c x) as [[w y]|] eqn:Hx; [|discriminate]. injection S as <- <-.
+    refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* DqC *)
+    destruct (Nat.eqb (hd c) h) eqn:Q; injection S as <- <-.
+    + refine (rel_lin c t0 Deq (DqC h x v0) (Val v0) _ t p E _ Hr). simpl. split; reflexivity.
+    + refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* Sw *) injection S as <- <-. refine (rel_tau c t0 _ t p _ Hr); relsame E.
+  - (* Rt *) injection S as <- <-. exact (rel_ret c t0 o r t p E Hr).
+Qed.
+
+Theorem protocol ls c : run ls c -> forall t, exists p, acc t PIdle ls = Some p /\ rel (th c t) p.
+Proof.
+  intro R; induction R as [| ls c l c' R IH St]; intro t.
+  - exists PIdle; simpl; auto.
+  - destruct (IH t) as (p & Hp & Hr). rewrite acc_app, Hp; simpl.
+    destruct St as (t0 & i & H).
+    destruct (stepI_rel c t0 i l c' H t p Hr) as (p' & E & R'). exists p'; rewrite E; auto.
+Qed.
+
+(* ---------- Pont vers un modèle mémoire faible (énoncés prouvés ; le passage à C11 lui-même n'est pas fait) ---------- *)
+(* Obligations que toute preuve en mémoire faible doit reprendre : (1) la valeur d'un nœud est écrite une fois, à
+   l'allocation, jamais modifiée ; son suivant passe une seule fois de nul à une adresse ; (2) la tête [hd] ne change
+   qu'aux points de linéarisation de défilages réussis. *)
+Theorem nodes_write_once ls c l c' : run ls c -> step c l c' -> hmono (hp c) (hp c').
+Proof.
+  intros R (t & i & H). destruct (stepI_spec c t i l c' (inv_run _ _ R) H) as (_ & _ & _ & M & _).
+  exact M.
+Qed.
+
+Theorem hd_changes_only_at_lin ls c l c' : run ls c -> step c l c' -> hd c' <> hd c ->
+  exists t o r, l = LLin t o r.
+Proof.
+  intros R (t & i & H) N. destruct (stepI_spec c t i l c' (inv_run _ _ R) H) as (_ & _ & _ & _ & _ & [E | (u & v & E)]).
+  - exfalso; exact (N E).
+  - exists u, Deq, (Val v). exact E.
+Qed.
+
+Print Assumptions history_legal.
+Print Assumptions abstraction_correct.
+Print Assumptions protocol.
+Print Assumptions nodes_write_once.
+Print Assumptions hd_changes_only_at_lin.
