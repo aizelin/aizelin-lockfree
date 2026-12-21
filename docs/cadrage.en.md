@@ -3,7 +3,7 @@
 [Français](cadrage.md) · **English**
 
 ## Scope
-Treiber stack, then a bounded SPSC queue, then progress of the Treiber stack. Model: states `cfg` (head, write-once node heap, thread states), atomic per-thread steps (`stepI`), arbitrary scheduler (`step`: any thread advances). Ghost `ab`: abstract sequential stack, updated by the specification `seq_apply` at the single linearization point of each operation (successful CAS of push or pop, reading a null head for a pop on an empty stack).
+Treiber stack, then a bounded SPSC queue, then progress of the Treiber stack, then the Michael-Scott queue. Model: states `cfg` (head, write-once node heap, thread states), atomic per-thread steps (`stepI`), arbitrary scheduler (`step`: any thread advances). Ghost `ab`: abstract sequential stack, updated by the specification `seq_apply` at the single linearization point of each operation (successful CAS of push or pop, reading a null head for a pop on an empty stack).
 
 ## Statements (`spec/Treiber.v`, axiom-free)
 - `inv_run`: invariant on every run; `abstraction_correct`: the linked list from the head is the ghost stack.
@@ -28,6 +28,14 @@ Potential `phi h s` of a thread in state `s` for head `h`: 4 (result to return),
 - A node is allocated at each push attempt (written once, never modified): the heap is monotone and the invariant reduces to an inductive linked list (`Stk`), with no private-node mutation or acyclicity argument. The classic variant (one node allocated once, `next` rewritten on each attempt) needs an extra private-node invariant.
 - No freeing or address reuse: no ABA. Memory reclamation (hazard pointers, epochs) is out of scope.
 
+## Michael-Scott queue (`spec/Msq.v`, axiom-free)
+Memory: heap of nodes (value, next), pointers `hd` (head: dummy node already consumed) and `tl` (tail, possibly lagging). A node is allocated once with a null next; its next goes once from null to an address (enqueue CAS); its value never changes. Ghosts: `ns` (nodes linked from the dummy, in order) and `ab` (abstract queue). Atomic steps: allocation, reading `tl`, a next, a head, a value, CAS on the last node's next, CAS on `tl`, CAS on `hd`.
+- Linearization points: enqueue = successful CAS on the last node's next (the thread then advances `tl`; a thread that sees a lagging `tl` advances it before retrying); empty dequeue = reading a null next; successful dequeue = successful CAS on `hd`. Dequeue never touches `tl`: the tail may stay behind the head, which is harmless without node freeing.
+- Invariant: the chain `ns` is linked from the dummy to a node with a null next, without duplicates; `ns = pre ++ hd :: post` and `ab` = values of `post`; `tl` belongs to `ns`; per-thread-state invariant (a private node is never linked nor shared between threads; a head that was read is always passed or equal to the current head).
+- `inv_run`, `lin_legal`, `history_legal`, `abstraction_correct`, `protocol`: same statements as for Treiber (`protocol` also covers the enqueuer's "linearized, tail to advance" state).
+- `nodes_write_once`: a node's value is frozen and its next never changes once non-null; `hd_changes_only_at_lin`: the head changes only at the linearization point of a successful dequeue.
+- Tests (`spec/TestMsq.v`): breadth-first exploration of all interleavings of bounded scenarios (from two enqueuers to four threads); computable invariant checked at every step and legality of each linearization point.
+
 ## Bridge to C11
 Out of scope, not proved. What the model isolates for a later proof: nodes are written once before publication (`nodes_write_once`) and the only shared cell modified is the head, at linearization points only (`head_changes_only_at_lin`). In C11 one would need: acquire head load, (at least) release CAS, non-atomic node writes before the CAS; the release-to-acquire happens-before makes node reads race-free. A full proof goes through a C11 separation logic (Iris/iRC11) or an axiomatic event-structure model; not started.
 
@@ -35,4 +43,4 @@ Out of scope, not proved. What the model isolates for a later proof: nodes are w
 Manual verifications of Treiber, Michael-Scott and MPMC queues under C11 in Iris/iRC11 (PLDI 2024 and 2025); no synthesis tool found.
 
 ## Possible next steps
-Michael-Scott queue (non-fixed linearization point: helping between threads), progress on infinite executions (streams), reused-node variant, C11 bridge for the SPSC queue.
+Progress of the Michael-Scott queue, progress on infinite executions (streams), reused-node variant, C11 bridge for the SPSC queue.

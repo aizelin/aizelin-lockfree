@@ -3,7 +3,7 @@
 **Français** · [English](cadrage.en.md)
 
 ## Périmètre
-Pile de Treiber, puis file SPSC bornée, puis progression de Treiber. Modèle : états `cfg` (tête, tas de nœuds écrits une fois, états des fils), pas atomiques par fil (`stepI`), ordonnanceur arbitraire (`step` : un fil quelconque avance). Fantôme `ab` : pile séquentielle abstraite, mise à jour par la spécification `seq_apply` au seul point de linéarisation de l'opération (CAS réussi de push ou de pop, lecture d'une tête nulle pour un pop sur pile vide).
+Pile de Treiber, puis file SPSC bornée, puis progression de Treiber, puis file de Michael-Scott. Modèle : états `cfg` (tête, tas de nœuds écrits une fois, états des fils), pas atomiques par fil (`stepI`), ordonnanceur arbitraire (`step` : un fil quelconque avance). Fantôme `ab` : pile séquentielle abstraite, mise à jour par la spécification `seq_apply` au seul point de linéarisation de l'opération (CAS réussi de push ou de pop, lecture d'une tête nulle pour un pop sur pile vide).
 
 ## Énoncés (`spec/Treiber.v`, sans axiome)
 - `inv_run` : invariant sur toute exécution ; `abstraction_correct` : la liste chaînée depuis la tête est la pile fantôme.
@@ -28,6 +28,14 @@ Potentiel `phi h s` d'un fil dans l'état `s` pour la tête `h` : 4 (résultat �
 - Un nœud est alloué à chaque tentative de push (écrit une fois, jamais modifié) : le tas est monotone, l'invariant se réduit à une liste chaînée inductive (`Stk`), sans mutation de nœud privé ni raisonnement d'acyclicité. La variante classique (un nœud alloué une fois, champ suivant réécrit à chaque tentative) demande un invariant de nœud privé en plus.
 - Pas de libération ni de réutilisation d'adresse : pas d'ABA. La reprise de mémoire (pointeurs de danger, époques) est hors périmètre.
 
+## File de Michael-Scott (`spec/Msq.v`, sans axiome)
+Mémoire : tas de nœuds (valeur, suivant), pointeurs `hd` (tête : nœud factice déjà consommé) et `tl` (queue, éventuellement en retard). Un nœud est alloué une fois avec un suivant nul ; son suivant passe une seule fois de nul à une adresse (CAS de l'enfilage) ; sa valeur ne change jamais. Fantômes : `ns` (nœuds chaînés depuis le factice, dans l'ordre) et `ab` (file abstraite). Pas atomiques : allocation, lecture de `tl`, d'un suivant, d'une tête, d'une valeur, CAS sur le suivant du dernier nœud, CAS sur `tl`, CAS sur `hd`.
+- Points de linéarisation : enfilage = réussite du CAS sur le suivant du dernier nœud (le fil avance ensuite `tl` ; un fil qui voit `tl` en retard l'avance avant de réessayer) ; défilage vide = lecture d'un suivant nul ; défilage réussi = réussite du CAS sur `hd`. Le défilage ne touche pas à `tl` : la queue peut rester derrière la tête, ce qui est sans danger sans libération de nœuds.
+- Invariant : la chaîne `ns` est liée depuis le factice jusqu'à un nœud de suivant nul, sans doublon ; `ns = pre ++ hd :: post` et `ab` = valeurs de `post` ; `tl` appartient à `ns` ; invariant par état de fil (nœud privé jamais chaîné ni partagé entre fils ; tête lue toujours dépassée ou égale à la tête courante).
+- `inv_run`, `lin_legal`, `history_legal`, `abstraction_correct`, `protocol` : mêmes énoncés que pour Treiber (`protocol` compte aussi l'état « linéarisé, queue à avancer » du fil enfileur).
+- `nodes_write_once` : la valeur d'un nœud est figée et son suivant ne change plus une fois non nul ; `hd_changes_only_at_lin` : la tête ne change qu'à un point de linéarisation de défilage réussi.
+- Tests (`spec/TestMsq.v`) : exploration en largeur de tous les entrelacements de scénarios bornés (de deux enfileurs à quatre fils) ; invariant calculable vérifié à chaque pas et légalité de chaque point de linéarisation.
+
 ## Pont vers C11
 Hors périmètre, non prouvé. Ce que le modèle isole pour une preuve ultérieure : les nœuds sont écrits une fois avant publication (`nodes_write_once`) et la seule case partagée modifiée est la tête, aux seuls points de linéarisation (`head_changes_only_at_lin`). En C11, il faudrait : lecture de tête en acquire, CAS en release (au moins), écritures de nœud non atomiques avant le CAS ; la relation happens-before du release vers l'acquire rend les lectures de nœud sans course. Une preuve complète passe par une logique de séparation pour C11 (Iris/iRC11) ou par un modèle axiomatique de la preuve des événements ; non commencée.
 
@@ -35,4 +43,4 @@ Hors périmètre, non prouvé. Ce que le modèle isole pour une preuve ultérieu
 Vérifications manuelles de Treiber, Michael-Scott et de files MPMC sous C11 par Iris/iRC11 (PLDI 2024 et 2025) ; aucun outil de synthèse trouvé.
 
 ## Suite possible
-File de Michael-Scott (point de linéarisation non fixe : l'aide entre fils), progression en exécution infinie (flux), variante à nœud réutilisé, pont C11 de la file SPSC.
+Progression de la file de Michael-Scott, progression en exécution infinie (flux), variante à nœud réutilisé, pont C11 de la file SPSC.
