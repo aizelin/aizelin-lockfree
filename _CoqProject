@@ -2,3 +2,4 @@
 spec/Treiber.v
 spec/TestTreiber.v
 spec/Spsc.v
+spec/TestSpsc.v
