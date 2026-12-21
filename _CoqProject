@@ -5,3 +5,4 @@ spec/Spsc.v
 spec/TestSpsc.v
 spec/Progress.v
 spec/Msq.v
+spec/TestMsq.v
