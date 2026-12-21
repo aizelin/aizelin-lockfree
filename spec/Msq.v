@@ -335,3 +335,226 @@ Proof.
     + destruct (M _ _ _ Hy) as (y' & H' & E). exists y'. rewrite H'; reflexivity.
   - destruct o; [exact (H4 _ T) | contradiction].
 Qed.
+
+(* ---------- Préservation de l'invariant ---------- *)
+Ltac sm := cbn [hd tl hp nxt th ns ab].
+
+Lemma hmono_refl h : hmono h h.
+Proof. intros a v y H; exists y; split; [exact H | intro; reflexivity]. Qed.
+
+Lemma priv_notin c s n : tinv c s -> privn s = Some n -> ~ In n (ns c).
+Proof.
+  intros T P. destruct s as [|[v|] p|o a b|o r]; simpl in P; try discriminate;
+    destruct p; simpl in P; try discriminate; injection P as <-; simpl in T;
+    try contradiction; tauto.
+Qed.
+
+Lemma NoDup_snoc {A} (l : list A) n : NoDup l -> ~ In n l -> NoDup (l ++ [n]).
+Proof.
+  induction l as [|a l IH]; intros ND Nin.
+  - simpl. constructor; [simpl; auto | constructor].
+  - simpl. inversion ND as [|? ? Ha ND']; subst. constructor.
+    + intro H. apply in_app_or in H. destruct H as [H|[H|[]]]; [exact (Ha H) | apply Nin; left; exact (eq_sym H)].
+    + apply IH; [exact ND' | intro H; apply Nin; right; exact H].
+Qed.
+
+Lemma NoDup_split_uniq {A} (l1 l2 r1 r2 : list A) a : NoDup (l1 ++ a :: r1) -> l1 ++ a :: r1 = l2 ++ a :: r2 -> l1 = l2 /\ r1 = r2.
+Proof.
+  revert l2; induction l1 as [|x l1 IH]; intros l2 ND E.
+  - destruct l2 as [|y l2].
+    + simpl in E. injection E as <-. split; reflexivity.
+    + simpl in E. injection E as <- ->. exfalso. inversion ND as [|? ? Hx _]; subst. apply Hx. apply in_or_app. right; left; reflexivity.
+  - destruct l2 as [|y l2].
+    + simpl in E. injection E as <- E2. exfalso. inversion ND as [|? ? Hx _]; subst. apply Hx. apply in_or_app. right; left; reflexivity.
+    + simpl in E. injection E as <- E2. inversion ND as [|? ? _ ND']; subst. destruct (IH l2 ND' E2) as [<- <-]. split; reflexivity.
+Qed.
+
+Definition PrivOK (f : tid -> tstate) : Prop :=
+  forall t u n m, t <> u -> privn (f t) = Some n -> privn (f u) = Some m -> n <> m.
+
+Lemma priv_ok c t s : PrivOK (th c) ->
+  (forall u m n, u <> t -> privn (th c u) = Some m -> privn s = Some n -> n <> m) ->
+  PrivOK (upd (th c) t s).
+Proof.
+  intros P H t' u' n m Ne. unfold upd.
+  destruct (Nat.eqb t t') eqn:E1; destruct (Nat.eqb t u') eqn:E2.
+  - apply eqb_eq' in E1; apply eqb_eq' in E2; exfalso; apply Ne; congruence.
+  - apply eqb_eq' in E1; subst t'. intros Hs Hu. intro e.
+    refine (H u' m n _ Hu Hs e). intro; subst u'. rewrite Nat.eqb_refl in E2; discriminate.
+  - apply eqb_eq' in E2; subst u'. intros Ht Hs. intro e.
+    refine (H t' n m _ Ht Hs (eq_sym e)). intro; subst t'. rewrite Nat.eqb_refl in E1; discriminate.
+  - exact (P t' u' n m Ne).
+Qed.
+
+Lemma priv_same c t s : PrivOK (th c) -> privn s = privn (th c t) ->
+  forall u m n, u <> t -> privn (th c u) = Some m -> privn s = Some n -> n <> m.
+Proof. intros P E u m n Ne Hu Hs. rewrite E in Hs. exact (P t u n m (not_eq_sym Ne) Hs Hu). Qed.
+
+Lemma priv_none c t s : PrivOK (th c) -> privn s = None ->
+  forall u m n, u <> t -> privn (th c u) = Some m -> privn s = Some n -> n <> m.
+Proof. intros P E u m n Ne Hu Hs. rewrite E in Hs. discriminate. Qed.
+
+(* pas sans effet sur le tas : seul un fil change d'état, [tl] se déplace dans [ns] *)
+Lemma inv_th c t s tl' : Inv c -> tinv c s -> (privn s = None \/ privn s = privn (th c t)) -> In tl' (ns c) ->
+  Inv (mk (hd c) tl' (hp c) (nxt c) (upd (th c) t s) (ns c) (ab c)).
+Proof.
+  intros I T P Hin. constructor; sm.
+  - exact (i_ns c I).
+  - exact (i_nodup c I).
+  - exact (i_hd c I).
+  - exact Hin.
+  - exact (i_null c I).
+  - exact (i_fresh c I).
+  - exact (i_pos c I).
+  - intro u. unfold upd. destruct (Nat.eqb t u); [exact T | exact (i_th c I u)].
+  - apply priv_ok; [exact (i_priv c I) |].
+    destruct P as [P|P]; [exact (priv_none c t s (i_priv c I) P) | exact (priv_same c t s (i_priv c I) P)].
+Qed.
+
+Lemma nxt_notin c : Inv c -> ~ In (nxt c) (ns c).
+Proof.
+  intros I Hin. destruct (Linked_in _ _ _ (i_ns c I) Hin) as [p Hp].
+  rewrite (i_fresh c I (nxt c) (le_n _)) in Hp. discriminate.
+Qed.
+
+(* allocation d'un nœud : tas étendu en une adresse fraîche *)
+Lemma inv_alloc c t v : Inv c -> th c t = Run (Enq v) EnAlloc ->
+  Inv (mk (hd c) (tl c) (hset (hp c) (nxt c) (v, 0)) (S (nxt c)) (upd (th c) t (Run (Enq v) (EnT (nxt c)))) (ns c) (ab c)).
+Proof.
+  intros I E.
+  assert (Hf : hp c (nxt c) = None) by (apply (i_fresh c I); lia).
+  assert (M : hmono (hp c) (hset (hp c) (nxt c) (v, 0))) by (apply hmono_fresh; exact Hf).
+  assert (Hns : forall a, In a (ns c) -> hp c a = hset (hp c) (nxt c) (v, 0) a).
+  { intros a Ha. unfold hset. destruct (Nat.eqb (nxt c) a) eqn:Q;
+      [apply eqb_eq' in Q; subst; exfalso; exact (nxt_notin c I Ha) | reflexivity]. }
+  constructor; sm.
+  - apply (Linked_ext (hp c)); [exact Hns | exact (i_ns c I)].
+  - exact (i_nodup c I).
+  - destruct (i_hd c I) as (pre & post & H1 & H2). exists pre, post; split; [exact H1|].
+    rewrite H2. apply map_ext_in. intros a Ha.
+    assert (Hin : In a (ns c)) by (rewrite H1; apply in_or_app; right; right; exact Ha).
+    destruct (Linked_in _ _ _ (i_ns c I) Hin) as [p Hp]. symmetry. exact (val_hmono _ _ _ _ M Hp).
+  - exact (i_tl c I).
+  - unfold hset. destruct (Nat.eqb (nxt c) 0) eqn:Q;
+      [apply eqb_eq' in Q; pose proof (i_pos c I); lia | exact (i_null c I)].
+  - intros a Ha. unfold hset. destruct (Nat.eqb (nxt c) a) eqn:Q;
+      [apply eqb_eq' in Q; lia | apply (i_fresh c I); lia].
+  - lia.
+  - intro u. unfold upd. destruct (Nat.eqb t u) eqn:Q.
+    + cbn [tinv hp ns]. split; [unfold hset; rewrite Nat.eqb_refl; reflexivity | exact (nxt_notin c I)].
+    + refine (tinv_pres c _ _ (i_th c I u) _ _ _ _ _).
+      * exact M.
+      * intros n Pn. sm. unfold hset. destruct (Nat.eqb (nxt c) n) eqn:Q2; [|reflexivity].
+        apply eqb_eq' in Q2; subst n. exfalso. exact (priv_some c _ _ (i_th c I u) Pn Hf).
+      * intros n _ Hn. exact Hn.
+      * intros a Ha. exact Ha.
+      * intros h Hb. exact Hb.
+  - apply priv_ok; [exact (i_priv c I) |]. intros u' m n Ne Hu Hs. cbn [privn] in Hs. injection Hs as <-.
+    intro e. exact (priv_some c _ m (i_th c I u') Hu (eq_ind _ (fun z => hp c z = None) Hf _ e)).
+Qed.
+
+(* CAS réussi sur le suivant du dernier nœud : point de linéarisation de l'enfilage *)
+Lemma inv_encas c t v n u w : Inv c -> th c t = Run (Enq v) (EnC n u) -> hp c u = Some (w, 0) ->
+  Inv (mk (hd c) (tl c) (hset (hp c) u (w, n)) (nxt c) (upd (th c) t (Sw (Enq v) n u)) (ns c ++ [n]) (ab c ++ [v])).
+Proof.
+  intros I E Hu.
+  pose proof (i_th c I t) as T; rewrite E in T; cbn [tinv] in T. destruct T as (Hn & Nn & Uin).
+  assert (M : hmono (hp c) (hset (hp c) u (w, n))) by (apply hmono_null; exact Hu).
+  assert (n0 : n <> 0) by (intro; subst n; rewrite (i_null c I) in Hn; discriminate).
+  destruct (Linked_last _ _ _ (i_ns c I) Uin (ex_intro _ w Hu)) as [pre Hpre].
+  assert (Hnd : NoDup (ns c ++ [n])) by (apply NoDup_snoc; [exact (i_nodup c I) | exact Nn]).
+  assert (Hhn : hset (hp c) u (w, n) n = Some (v, 0)).
+  { unfold hset. destruct (Nat.eqb u n) eqn:Q; [apply eqb_eq' in Q; subst u; exfalso; exact (Nn Uin) | exact Hn]. }
+  constructor; sm.
+  - pose proof (i_ns c I) as L0; rewrite Hpre in L0.
+    pose proof (i_nodup c I) as ND0; rewrite Hpre in ND0.
+    assert (Nn' : ~ In n (pre ++ [u])) by (rewrite <- Hpre; exact Nn).
+    pose proof (Linked_snoc _ _ _ _ _ _ L0 ND0 Hu Hn n0 Nn') as L1.
+    rewrite Hpre, <- app_assoc. exact L1.
+  - exact Hnd.
+  - destruct (i_hd c I) as (pre0 & post & H1 & H2). exists pre0, (post ++ [n]). split.
+    + rewrite H1, <- app_assoc. reflexivity.
+    + rewrite map_app, H2. cbn [map]. f_equal.
+      * apply map_ext_in. intros a Ha.
+        assert (Hin : In a (ns c)) by (rewrite H1; apply in_or_app; right; right; exact Ha).
+        destruct (Linked_in _ _ _ (i_ns c I) Hin) as [p Hp]. symmetry. exact (val_hmono _ _ _ _ M Hp).
+      * unfold val. rewrite Hhn. reflexivity.
+  - apply in_or_app. left. exact (i_tl c I).
+  - unfold hset. destruct (Nat.eqb u 0) eqn:Q;
+      [apply eqb_eq' in Q; subst u; rewrite (i_null c I) in Hu; discriminate | exact (i_null c I)].
+  - intros a Ha. unfold hset. destruct (Nat.eqb u a) eqn:Q;
+      [apply eqb_eq' in Q; subst a; rewrite (i_fresh c I u Ha) in Hu; discriminate | apply (i_fresh c I); exact Ha].
+  - exact (i_pos c I).
+  - intro u'. unfold upd. destruct (Nat.eqb t u') eqn:Q.
+    + cbn [tinv ns]. apply in_or_app. right. left. reflexivity.
+    + refine (tinv_pres c _ _ (i_th c I u') _ _ _ _ _).
+      * exact M.
+      * intros n' Pn. sm. unfold hset. destruct (Nat.eqb u n') eqn:Q2; [|reflexivity].
+        apply eqb_eq' in Q2; subst n'. exfalso. exact (priv_notin c _ u (i_th c I u') Pn Uin).
+      * intros n' Pn Hin. cbn [ns] in Hin. destruct (in_app_or _ _ _ Hin) as [H|[H|[]]]; [exact H|].
+        exfalso. refine (i_priv c I t u' n n' (proj1 (Nat.eqb_neq _ _) Q) _ Pn H). rewrite E. reflexivity.
+      * intros a Ha. apply in_or_app. left. exact Ha.
+      * intros h Hb. destruct Hb as (pre1 & post1 & E1 & E2). unfold Before. sm.
+        exists pre1, (post1 ++ [n]). split; [rewrite E1, <- app_assoc; reflexivity | exact E2].
+  - apply priv_ok; [exact (i_priv c I) |]. intros u' m n' Ne Hu' Hs. cbn [privn] in Hs. discriminate.
+Qed.
+
+(* CAS réussi sur la tête : point de linéarisation du défilage *)
+Lemma inv_dqcas c t h x v : Inv c -> th c t = Run Deq (DqC h x v) -> hd c = h ->
+  exists ab', ab c = v :: ab' /\
+    Inv (mk x (tl c) (hp c) (nxt c) (upd (th c) t (Rt Deq (Val v))) (ns c) ab').
+Proof.
+  intros I E Hh.
+  pose proof (i_th c I t) as T; rewrite E in T; cbn [tinv] in T. destruct T as (Bf & Xn & (w & Hw) & (y & Hy)).
+  destruct (i_hd c I) as (pre & post & H1 & H2).
+  subst h.
+  destruct (Linked_succ _ _ _ _ _ _ (eq_rect _ (Linked (hp c)) (i_ns c I) _ H1) Hw Xn) as (post' & Hp).
+  subst post.
+  exists (map (val (hp c)) post'). split.
+  - rewrite H2. cbn [map]. f_equal. unfold val. rewrite Hy. reflexivity.
+  - constructor; sm.
+    + exact (i_ns c I).
+    + exact (i_nodup c I).
+    + exists (pre ++ [hd c]), post'. split; [rewrite H1, <- app_assoc; reflexivity | reflexivity].
+    + exact (i_tl c I).
+    + exact (i_null c I).
+    + exact (i_fresh c I).
+    + exact (i_pos c I).
+    + intro u. unfold upd. destruct (Nat.eqb t u) eqn:Q; [exact Logic.I|].
+      refine (tinv_pres c _ _ (i_th c I u) _ _ _ _ _).
+      * apply hmono_refl.
+      * intros n _. reflexivity.
+      * intros n _ Hn. exact Hn.
+      * intros a Ha. exact Ha.
+      * intros h' Hb. destruct Hb as (pre1 & post1 & E1 & E2).
+        destruct (NoDup_split_uniq pre1 pre post1 (x :: post') (hd c) (eq_rect _ (fun l => NoDup l) (i_nodup c I) _ E1)
+                    (eq_trans (eq_sym E1) H1)) as [Ep Eq0].
+        subst pre1 post1.
+        unfold Before. sm. exists (pre ++ [hd c]), post'. split; [rewrite H1, <- app_assoc; reflexivity|].
+        apply in_or_app. left. exact E2.
+    + apply priv_ok; [exact (i_priv c I) |]. intros u' m n' Ne Hu' Hs. cbn [privn] in Hs. discriminate.
+Qed.
+
+(* défilage vide : si le suivant de la tête (ou d'un nœud déjà dépassé) est nul, la file abstraite est vide *)
+Lemma dqn_empty c h w : Inv c -> Before c h -> hp c h = Some (w, 0) -> ab c = [].
+Proof.
+  intros I (pre & post & E1 & Hin) Hh.
+  destruct (i_hd c I) as (pre' & post' & E2 & E3).
+  assert (E5 : ns c = (pre ++ [hd c]) ++ post) by (rewrite E1, <- app_assoc; reflexivity).
+  destruct (NoDup_split_uniq pre pre' post post' (hd c) (eq_rect _ (fun l => NoDup l) (i_nodup c I) _ E1)
+              (eq_trans (eq_sym E1) E2)) as [_ Epp].
+  assert (Hin' : In h (ns c)).
+  { rewrite E1. apply in_or_app. destruct (in_app_or _ _ _ Hin) as [H|[H|[]]]; [left; exact H | right; left; exact H]. }
+  destruct (Linked_last _ _ _ (i_ns c I) Hin' (ex_intro _ w Hh)) as [pre0 Hl].
+  assert (XL : post = [] \/ exists l z, post = l ++ [z]).
+  { destruct post as [|a0 post0]; [left; reflexivity | right].
+    destruct (exists_last (l := a0 :: post0) ltac:(discriminate)) as (l & z & Hz). exists l, z. exact Hz. }
+  destruct XL as [Z | (l & z & Hz)].
+  - rewrite E3, <- Epp, Z. reflexivity.
+  - exfalso.
+    assert (E4 : pre0 ++ [h] = (pre ++ hd c :: l) ++ [z]).
+    { rewrite <- Hl, E1, Hz, <- app_assoc. reflexivity. }
+    destruct (app_inj_tail _ _ _ _ E4) as [_ Ez].
+    pose proof (i_nodup c I) as ND. rewrite E5 in ND.
+    refine (NoDup_disj _ _ h ND Hin _). rewrite Hz. apply in_or_app. right. left. exact (eq_sym Ez).
+Qed.
