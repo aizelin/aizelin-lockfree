@@ -186,7 +186,80 @@ Proof.
   pose proof (no_return_bound nb c ls c' S E); lia.
 Qed.
 
+(* ---------- Absence de blocage ---------- *)
+(* Sans cette partie, les bornes ci-dessus sont vraies aussi d'une pile dont un fil ne peut plus avancer : elles
+   ne comptent que des pas exécutés.  Invariant supplémentaire : le noeud qu'un pop va lire est alloué. *)
+Definition loaded (c : cfg) : Prop := forall t h, th c t = Run Pop (PoRead h) -> hp c h <> None.
+
+Lemma loaded_step c t i l c' : Inv c -> loaded c -> stepI c t i = Some (l, c') -> loaded c'.
+Proof.
+  intros I L S u h E.
+  destruct (stepI_spec c t i l c' I S) as (_ & _ & _ & Hh).
+  destruct (step_facts c t i l c' S) as (_ & O & _).
+  assert (M : forall a, hp c a <> None -> hp c' a <> None).
+  { intros a Ha. destruct Hh as [Hh|Hh]; rewrite Hh; [exact Ha|].
+    unfold hset. destruct (Nat.eqb (nxt c) a) eqn:Q; [discriminate|exact Ha]. }
+  apply M. destruct (Nat.eq_dec u t) as [->|Hu].
+  2:{ apply (L u). rewrite <- (O u Hu). exact E. }
+  unfold stepI in S.
+  destruct (th c t) as [|[v|] [|a|n a| |a|a v0 nx]|o r] eqn:Et; try discriminate;
+    try (destruct (hp c a) as [[? ?]|]); try discriminate;
+    try (destruct (Nat.eqb (hd c) _) eqn:Q);
+    injection S as <- <-; unfold setth, linth in E; cbn [th] in E; rewrite upd_same in E; try discriminate.
+  - destruct i; discriminate.
+  - injection E as <-. apply Nat.eqb_neq in Q.
+    pose proof (i_stk c I) as K. inversion K as [E0|a v nx l0 Ha Hp Hs E0]; [congruence|]. rewrite Hp. discriminate.
+Qed.
+
+Lemma loaded_run ls c : run ls c -> loaded c.
+Proof.
+  intro R; induction R as [| ls c l c' R IH (t & i & H)].
+  - intros t h E. discriminate.
+  - exact (loaded_step c t i l c' (inv_run _ _ R) IH H).
+Qed.
+
+(* depuis tout état accessible, chaque fil a un pas activé *)
+Theorem never_blocked ls c t i : run ls c -> exists l c', stepI c t i = Some (l, c') /\ who l = t.
+Proof.
+  intro R. pose proof (inv_run _ _ R) as I. pose proof (loaded_run _ _ R) as L.
+  assert (G : exists l c', stepI c t i = Some (l, c')).
+  { pose proof (i_th c I t) as T. unfold stepI.
+    destruct (th c t) as [|[v|] [|a|n a| |a|a v0 nx]|o r] eqn:E; simpl in T; try contradiction;
+      try (destruct (Nat.eqb (hd c) _)); try (eexists; eexists; reflexivity).
+    destruct (hp c a) as [[? ?]|] eqn:P; [eexists; eexists; reflexivity|].
+    exfalso. exact (L t a E P). }
+  destruct G as (l & c' & G). exists l, c'. split; [exact G|]. exact (proj1 (step_facts c t i l c' G)).
+Qed.
+
+(* tout ordonnancement (suite de fils, avec l'opération à appeler) s'exécute *)
+Lemma every_schedule_runs nb (sched : list (tid * op)) : forall ls0 c, run ls0 c ->
+  Forall (fun p => fst p < nb) sched -> exists ls c', seg nb c ls c' /\ map who ls = map fst sched.
+Proof.
+  induction sched as [|[t i] r IH]; intros ls0 c R F.
+  - exists [], c. split; [constructor|reflexivity].
+  - inversion F as [|x y Ht Hr]; subst. simpl in Ht.
+    destruct (never_blocked ls0 c t i R) as (l & c1 & S & Hw).
+    assert (R1 : run (ls0 ++ [l]) c1) by (econstructor; [exact R|exists t, i; exact S]).
+    destruct (IH _ _ R1 Hr) as (ls & c' & Sg & M).
+    exists (l :: ls), c'. split.
+    + econstructor; [exists t, i; split; [exact Ht|exact S]|exact Sg].
+    + simpl. rewrite Hw, M. reflexivity.
+Qed.
+
+(* sans verrou : tout ordonnancement assez long de [nb] fils s'exécute en entier et voit une opération se terminer *)
+Theorem lock_free nb ls0 c (sched : list (tid * op)) : run ls0 c -> Forall (fun p => fst p < nb) sched ->
+  4 * nb * (nb + 1) < length sched ->
+  exists ls c', seg nb c ls c' /\ map who ls = map fst sched /\ existsb isret ls = true.
+Proof.
+  intros R F L. destruct (every_schedule_runs nb sched ls0 c R F) as (ls & c' & S & M).
+  exists ls, c'. split; [exact S|]. split; [exact M|].
+  apply (some_op_returns nb c ls c' S).
+  apply (f_equal (@length _)) in M. rewrite !length_map in M. lia.
+Qed.
+
 Print Assumptions phi_descent.
 Print Assumptions busy_thread_lin.
 Print Assumptions no_return_bound.
 Print Assumptions some_op_returns.
+Print Assumptions never_blocked.
+Print Assumptions lock_free.
