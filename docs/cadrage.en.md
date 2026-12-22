@@ -22,7 +22,13 @@ Ring of `N` cells `buf`, unbounded counters `rd` (written by the consumer only) 
 Potential `phi h s` of a thread in state `s` for head `h`: 4 (result to return), 3 (idle), 2 (before the head read), 1 or 4 (head read equal or not to the current head, before allocation or node read), 0 or 3 (before a CAS that would succeed or fail). Without a linearization point the head does not change and every thread step lowers its potential by at least 1 (a failed CAS goes back to the head load, which has lower potential).
 - `phi_descent`, `at_most_4_steps`: in a segment without a linearization point, a thread takes at most 4 steps. `busy_thread_lin`: a thread taking more than 4 steps in a segment sees a linearization point there, i.e. a concurrent operation (or its own) was linearized.
 - `W_descent`, `no_return_bound`, `some_op_returns`: for `nb` threads, the weight `W` (sum, over unfinished threads, of `4 nb + phi`) strictly decreases at every step that does not return a result (a linearization point removes `4 nb` from the linearized thread and adds at most 4 to each other thread); hence a segment without an operation return has at most `4 nb (nb + 1)` steps.
-- Finite segments only (`seg`, from any configuration); constructive proof, no infinity argument. No analogous theorem for the SPSC queue (it is wait-free, except caller-side retry loops on `Full` and `Empty`, which are not part of the model).
+- Finite segments only (`seg`, from any configuration); constructive proof, no infinity argument.
+
+## SPSC progress (`spec/ProgressSpsc.v`, axiom-free)
+Wait-free. `mu s` bounds the steps a thread in state `s` can still take, return included (6 idle, 5 after the call, 1 when the result is to be returned); each step of the thread lowers it and steps of the other thread leave it unchanged.
+- `mu_descent`, `wait_free`, `wait_free_any`, `returns_within_5`: segments from an arbitrary configuration; at most 4 own steps without a return for a pending operation, 5 counting the call. The bound depends neither on the other thread nor on `N`; it is reached (`spec/TestSpsc.v`).
+- `never_blocked`: from every reachable state, each thread has an enabled step. `solo_return`: a busy thread running alone returns within 5 steps, wherever the other one stopped.
+- A caller's retry loops on `Full` or `Empty` are not part of the model.
 
 ## Modelling choices
 - A node is allocated at each push attempt (written once, never modified): the heap is monotone and the invariant reduces to an inductive linked list (`Stk`), with no private-node mutation or acyclicity argument. The classic variant (one node allocated once, `next` rewritten on each attempt) needs an extra private-node invariant.

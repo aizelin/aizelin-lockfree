@@ -22,7 +22,13 @@ Anneau de `N` cases `buf`, compteurs non bornés `rd` (écrit par le seul consom
 Potentiel `phi h s` d'un fil dans l'état `s` pour la tête `h` : 4 (résultat à rendre), 3 (au repos), 2 (avant la lecture de la tête), 1 ou 4 (tête lue égale ou non à la tête courante, avant allocation ou lecture de nœud), 0 ou 3 (avant un CAS qui réussirait ou échouerait). Sans point de linéarisation la tête ne change pas et chaque pas d'un fil fait baisser son potentiel d'au moins 1 (un CAS qui échoue renvoie au chargement de la tête, de potentiel plus bas).
 - `phi_descent`, `at_most_4_steps` : dans un segment sans point de linéarisation, un fil fait au plus 4 pas. `busy_thread_lin` : un fil qui fait plus de 4 pas dans un segment y voit un point de linéarisation, c'est-à-dire qu'une opération concurrente (ou la sienne) s'est linéarisée.
 - `W_descent`, `no_return_bound`, `some_op_returns` : pour `nb` fils, le poids `W` (somme, sur les fils qui n'ont pas fini, de `4 nb + phi`) baisse strictement à chaque pas qui ne rend pas de résultat (un point de linéarisation retire `4 nb` au fil linéarisé et en ajoute au plus 4 à chacun des autres) ; donc un segment sans retour d'opération a au plus `4 nb (nb + 1)` pas.
-- Segments finis seulement (`seg`, depuis une configuration quelconque) ; preuve constructive, sans argument d'infini. Pas de théorème analogue pour la file SPSC (elle est sans attente, sauf boucles d'attente de l'appelant sur `Full` et `Empty`, qui ne font pas partie du modèle).
+- Segments finis seulement (`seg`, depuis une configuration quelconque) ; preuve constructive, sans argument d'infini.
+
+## Progression de la file SPSC (`spec/ProgressSpsc.v`, sans axiome)
+Sans attente. `mu s` borne les pas qu'un fil dans l'état `s` peut encore faire, retour compris (6 au repos, 5 après l'appel, 1 quand le résultat est à rendre) ; chaque pas du fil le fait baisser et les pas de l'autre fil ne le changent pas.
+- `mu_descent`, `wait_free`, `wait_free_any`, `returns_within_5` : segments depuis une configuration quelconque ; au plus 4 pas propres sans retour pour une opération en cours, 5 en comptant l'appel. La borne ne dépend ni de l'autre fil ni de `N` ; elle est atteinte (`spec/TestSpsc.v`).
+- `never_blocked` : depuis tout état accessible, chaque fil a un pas activé. `solo_return` : un fil occupé qui avance seul voit son opération retourner en au plus 5 pas, où que l'autre se soit arrêté.
+- Les boucles de réessai d'un appelant sur `Full` ou `Empty` ne sont pas dans le modèle.
 
 ## Choix de modèle
 - Un nœud est alloué à chaque tentative de push (écrit une fois, jamais modifié) : le tas est monotone, l'invariant se réduit à une liste chaînée inductive (`Stk`), sans mutation de nœud privé ni raisonnement d'acyclicité. La variante classique (un nœud alloué une fois, champ suivant réécrit à chaque tentative) demande un invariant de nœud privé en plus.
