@@ -1,4 +1,4 @@
-# Cadrage : algorithmes sans attente (projet 10)
+# Cadrage : algorithmes non bloquants (projet 10)
 
 **Français** · [English](cadrage.en.md)
 
@@ -9,7 +9,7 @@ Pile de Treiber, puis file SPSC bornée, puis progression de Treiber, puis file 
 - `inv_run` : invariant sur toute exécution ; `abstraction_correct` : la liste chaînée depuis la tête est la pile fantôme.
 - `lin_legal` : à chaque point de linéarisation, le résultat rendu est celui de la pile séquentielle sur la pile fantôme.
 - `history_legal` : la suite des points de linéarisation, rejouée depuis la pile vide, est une exécution séquentielle légale qui aboutit à la pile fantôme.
-- `protocol` : pour chaque fil, les événements suivent Call, Lin (même opération), Ret (même résultat), cycliquement. Le point de linéarisation d'une opération est donc entre son appel et son retour : si un retour précède un appel, le point du premier précède celui du second. Avec `history_legal`, c'est la linéarisabilité au sens de Herlihy et Wing.
+- `protocol` : pour chaque fil, les événements suivent Call, Lin (même opération), Ret (même résultat), cycliquement. Le point de linéarisation d'une opération est donc entre son appel et son retour : si un retour précède un appel, le point du premier précède celui du second. Avec `history_legal`, l'argument des points de linéarisation donne la linéarisabilité au sens de Herlihy et Wing ; ce dernier pas n'est pas formalisé en Rocq.
 
 ## File SPSC (`spec/Spsc.v`, sans axiome)
 Anneau de `N` cases `buf`, compteurs non bornés `rd` (écrit par le seul consommateur) et `wr` (écrit par le seul producteur) ; case de l'indice `i` : `i mod N` (le débordement des mots machine n'est pas modélisé). Pas atomiques : lecture d'un compteur, lecture ou écriture d'une case. Fantôme `ab` : file séquentielle de capacité `N` (`qapply`, un enfilage sur file pleine rend `Full`). Points de linéarisation : écriture de `wr` (enfilage réussi), lecture de `rd` qui voit `wr - rd >= N` (file pleine), lecture de `wr` égale à `rd` (défilage vide), écriture de `rd` (défilage réussi).
@@ -22,7 +22,8 @@ Anneau de `N` cases `buf`, compteurs non bornés `rd` (écrit par le seul consom
 Potentiel `phi h s` d'un fil dans l'état `s` pour la tête `h` : 4 (résultat à rendre), 3 (au repos), 2 (avant la lecture de la tête), 1 ou 4 (tête lue égale ou non à la tête courante, avant allocation ou lecture de nœud), 0 ou 3 (avant un CAS qui réussirait ou échouerait). Sans point de linéarisation la tête ne change pas et chaque pas d'un fil fait baisser son potentiel d'au moins 1 (un CAS qui échoue renvoie au chargement de la tête, de potentiel plus bas).
 - `phi_descent`, `at_most_4_steps` : dans un segment sans point de linéarisation, un fil fait au plus 4 pas. `busy_thread_lin` : un fil qui fait plus de 4 pas dans un segment y voit un point de linéarisation, c'est-à-dire qu'une opération concurrente (ou la sienne) s'est linéarisée.
 - `W_descent`, `no_return_bound`, `some_op_returns` : pour `nb` fils, le poids `W` (somme, sur les fils qui n'ont pas fini, de `4 nb + phi`) baisse strictement à chaque pas qui ne rend pas de résultat (un point de linéarisation retire `4 nb` au fil linéarisé et en ajoute au plus 4 à chacun des autres) ; donc un segment sans retour d'opération a au plus `4 nb (nb + 1)` pas.
-- Segments finis seulement (`seg`, depuis une configuration quelconque) ; preuve constructive, sans argument d'infini.
+- `never_blocked`, `lock_free` : depuis tout état accessible, chaque fil a un pas activé (le nœud qu'un pop va lire est alloué) ; tout ordonnancement de `nb` fils de plus de `4 nb (nb + 1)` pas s'exécute en entier et contient un retour d'opération. Sans `never_blocked`, les bornes précédentes vaudraient aussi pour une pile bloquante.
+- Segments finis seulement (`seg`, bornes depuis une configuration quelconque) ; preuve constructive, sans argument d'infini.
 
 ## Progression de la file SPSC (`spec/ProgressSpsc.v`, sans axiome)
 Sans attente. `mu s` borne les pas qu'un fil dans l'état `s` peut encore faire, retour compris (6 au repos, 5 après l'appel, 1 quand le résultat est à rendre) ; chaque pas du fil le fait baisser et les pas de l'autre fil ne le changent pas.
