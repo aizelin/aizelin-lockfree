@@ -42,6 +42,13 @@ Memory: heap of nodes (value, next), pointers `hd` (head: dummy node already con
 - `nodes_write_once`: a node's value is frozen and its next never changes once non-null; `hd_changes_only_at_lin`: the head changes only at the linearization point of a successful dequeue.
 - Tests (`spec/TestMsq.v`): breadth-first exploration of all interleavings of bounded scenarios (from two enqueuers to four threads); computable invariant checked at every step and legality of each linearization point.
 
+## Michael-Scott queue progress (`spec/ProgressMsq.v`, axiom-free)
+Lock-free, from every reachable state. The tail lags by at most one node (`tail_lags_at_most_one`): each successful CAS on `tl` cancels that lag, hence consumes an already linearized enqueue. Potential `phi d q m s` of a thread (head `d`, tail `q`, heap `m`): at most 7; without a linearization point, each step of the thread lowers it and the steps of others never raise it (the head is fixed, the tail lag can only vanish).
+- `lin_bound`: in a segment with no operation return, each thread linearizes at most once, hence at most `nb` linearization points.
+- `W_descent`, `no_return_bound`, `some_op_returns`: the weight `W` (sum of `phi`, plus `7 nb` per thread whose operation is not linearized) strictly decreases at every step that returns no result; a segment without a return has at most `7 nb (nb + 1)` steps. The bound is not tight.
+- `never_blocked`: from every reachable state each thread has an enabled step. `lock_free`: every schedule of `nb` threads longer than `7 nb (nb + 1)` steps runs to completion and contains an operation return.
+- No per-thread step bound (lock-free, not wait-free); finite segments only.
+
 ## Bridge to C11
 Out of scope, not proved. What the model isolates for a later proof: nodes are written once before publication (`nodes_write_once`) and the only shared cell modified is the head, at linearization points only (`head_changes_only_at_lin`). In C11 one would need: acquire head load, (at least) release CAS, non-atomic node writes before the CAS; the release-to-acquire happens-before makes node reads race-free. A full proof goes through a C11 separation logic (Iris/iRC11) or an axiomatic event-structure model; not started.
 
@@ -49,4 +56,4 @@ Out of scope, not proved. What the model isolates for a later proof: nodes are w
 Manual verifications of Treiber, Michael-Scott and MPMC queues under C11 in Iris/iRC11 (PLDI 2024 and 2025); no synthesis tool found.
 
 ## Possible next steps
-Progress of the Michael-Scott queue, progress on infinite executions (streams), reused-node variant, C11 bridge for the SPSC queue.
+Progress on infinite executions (streams), reused-node variant, C11 bridge for the SPSC queue.

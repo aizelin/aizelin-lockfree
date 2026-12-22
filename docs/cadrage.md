@@ -42,6 +42,13 @@ Mémoire : tas de nœuds (valeur, suivant), pointeurs `hd` (tête : nœud factic
 - `nodes_write_once` : la valeur d'un nœud est figée et son suivant ne change plus une fois non nul ; `hd_changes_only_at_lin` : la tête ne change qu'à un point de linéarisation de défilage réussi.
 - Tests (`spec/TestMsq.v`) : exploration en largeur de tous les entrelacements de scénarios bornés (de deux enfileurs à quatre fils) ; invariant calculable vérifié à chaque pas et légalité de chaque point de linéarisation.
 
+## Progression de la file de Michael-Scott (`spec/ProgressMsq.v`, sans axiome)
+Sans verrou, depuis tout état accessible. La queue est en retard d'au plus un nœud (`tail_lags_at_most_one`) : chaque CAS réussi sur `tl` annule ce retard, donc consomme un enfilage déjà linéarisé. Potentiel `phi d q m s` d'un fil (tête `d`, queue `q`, tas `m`) : au plus 7 ; sans point de linéarisation, chaque pas du fil le fait baisser et les pas des autres ne l'augmentent pas (la tête est fixe, le retard de la queue ne peut que s'annuler).
+- `lin_bound` : dans un segment sans retour d'opération, chaque fil linéarise au plus une fois, donc au plus `nb` points de linéarisation.
+- `W_descent`, `no_return_bound`, `some_op_returns` : le poids `W` (somme de `phi`, plus `7 nb` par fil dont l'opération n'est pas linéarisée) baisse strictement à chaque pas qui ne rend pas de résultat ; un segment sans retour a au plus `7 nb (nb + 1)` pas. La borne n'est pas optimale.
+- `never_blocked` : depuis tout état accessible, chaque fil a un pas activé. `lock_free` : tout ordonnancement de `nb` fils de plus de `7 nb (nb + 1)` pas s'exécute en entier et contient un retour d'opération.
+- Pas d'attente bornée par fil (sans verrou, pas sans attente) ; segments finis seulement.
+
 ## Pont vers C11
 Hors périmètre, non prouvé. Ce que le modèle isole pour une preuve ultérieure : les nœuds sont écrits une fois avant publication (`nodes_write_once`) et la seule case partagée modifiée est la tête, aux seuls points de linéarisation (`head_changes_only_at_lin`). En C11, il faudrait : lecture de tête en acquire, CAS en release (au moins), écritures de nœud non atomiques avant le CAS ; la relation happens-before du release vers l'acquire rend les lectures de nœud sans course. Une preuve complète passe par une logique de séparation pour C11 (Iris/iRC11) ou par un modèle axiomatique de la preuve des événements ; non commencée.
 
@@ -49,4 +56,4 @@ Hors périmètre, non prouvé. Ce que le modèle isole pour une preuve ultérieu
 Vérifications manuelles de Treiber, Michael-Scott et de files MPMC sous C11 par Iris/iRC11 (PLDI 2024 et 2025) ; aucun outil de synthèse trouvé.
 
 ## Suite possible
-Progression de la file de Michael-Scott, progression en exécution infinie (flux), variante à nœud réutilisé, pont C11 de la file SPSC.
+Progression en exécution infinie (flux), variante à nœud réutilisé, pont C11 de la file SPSC.
