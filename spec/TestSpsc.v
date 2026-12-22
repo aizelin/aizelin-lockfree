@@ -4,7 +4,7 @@
    égale à la file fantôme, états des fils) et que chaque point de linéarisation est un pas de la file séquentielle. *)
 From Stdlib Require Import List Arith Bool.
 Import ListNotations.
-From AizelinLockfree Require Import Spsc.
+From AizelinLockfree Require Import Spsc ProgressSpsc.
 
 (* ---------- 1. exécutions explicites ---------- *)
 Fixpoint exec (N : nat) (c : cfg) (s : list (role * nat)) : list lab * cfg :=
@@ -42,6 +42,19 @@ Definition sch3 : list (role * nat) :=
    (Producer, 7); (Producer, 7)].                                  (* publication, retour *)
 Definition run3 := exec 2 init sch3.
 Example t3 : lins (fst run3) = [(Deq, Empty); (Enq 7, Ack)] /\ ab (snd run3) = [7] /\ wr (snd run3) = 1.
+Proof. vm_compute. repeat split; reflexivity. Qed.
+
+(* les bornes de [ProgressSpsc] sont atteintes : un fil fait 5 pas, appel compris, sans retourner, et le 6e retourne.
+   Ici le producteur s'est arrêté entre l'écriture de la case et la publication de son second enfilage *)
+Example t4 :
+  let (ls, c) := exec 2 init (sched [(Producer, 1)] ++ repeat (Producer, 2) 4 ++ repeat (Consumer, 0) 5) in
+  th c Producer = Run (Enq 2) (EnP 1) /\ count_who Consumer ls = 5 /\ existsb (retof Consumer) ls = false
+  /\ fst (exec 2 c [(Consumer, 0)]) = [LRet Consumer (Val 1)].
+Proof. vm_compute. repeat split; reflexivity. Qed.
+Example t5 :
+  let (ls, c) := exec 2 init (repeat (Producer, 1) 5) in
+  count_who Producer ls = 5 /\ existsb (retof Producer) ls = false
+  /\ fst (exec 2 c [(Producer, 1)]) = [LRet Producer Ack].
 Proof. vm_compute. repeat split; reflexivity. Qed.
 
 (* ---------- 2. exploration exhaustive ---------- *)
