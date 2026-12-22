@@ -728,8 +728,8 @@ Qed.
 
 (* 2. La file fantôme est bien celle de la mémoire : les valeurs des nœuds qui suivent la tête, dans l'ordre de la chaîne. *)
 Theorem abstraction_correct ls c : run ls c ->
-  exists pre post, ns c = pre ++ hd c :: post /\ ab c = map (val (hp c)) post.
-Proof. intro R; exact (i_hd c (inv_run _ _ R)). Qed.
+  Linked (hp c) (ns c) /\ exists pre post, ns c = pre ++ hd c :: post /\ ab c = map (val (hp c)) post.
+Proof. intro R; pose proof (inv_run _ _ R) as I; exact (conj (i_ns c I) (i_hd c I)). Qed.
 
 (* 3. Protocole par fil : Call, puis Lin de la même opération, puis Ret du même résultat, cycliquement.
    Le point de linéarisation d'une opération tombe donc entre son appel et son retour. *)
