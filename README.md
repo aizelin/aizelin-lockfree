@@ -34,20 +34,9 @@ Lock-free: some operation always ends up completing. Wait-free: every operation 
 
 Two threads push onto the Treiber stack at the same time. The first successful CAS is the linearization point; the other thread starts again.
 
-```mermaid
-sequenceDiagram
-  participant A as Thread A
-  participant H as Stack head
-  participant B as Thread B
-  A->>H: reads the head, allocates a node
-  B->>H: reads the head, allocates a node
-  B->>H: CAS
-  Note over H: the head changes:<br/>B's push takes effect
-  A->>H: CAS
-  Note over A: the head has changed:<br/>failure, start again
-  A->>H: reads the head again, allocates a node
-  A->>H: CAS
-```
+<p align="center">
+  <img alt="Two threads push onto the Treiber stack: the first successful compare-and-swap takes effect, the other fails and retries; Rocq proves correctness through linearization points and progress bounds, on a sequentially consistent model only" src="docs/img/how-it-works.en.svg" width="640">
+</p>
 
 ## What is proved
 

@@ -34,20 +34,9 @@ Sans verrou : une opération finit toujours par se terminer quelque part. Sans a
 
 Deux fils empilent en même temps sur la pile de Treiber. Le premier CAS réussi est le point de linéarisation ; l'autre fil recommence.
 
-```mermaid
-sequenceDiagram
-  participant A as Fil A
-  participant H as Tête de pile
-  participant B as Fil B
-  A->>H: lit la tête, alloue un nœud
-  B->>H: lit la tête, alloue un nœud
-  B->>H: CAS
-  Note over H: la tête change :<br/>push de B effectif
-  A->>H: CAS
-  Note over A: la tête a changé :<br/>échec, on recommence
-  A->>H: relit la tête, alloue un nœud
-  A->>H: CAS
-```
+<p align="center">
+  <img alt="Deux fils empilent sur la pile de Treiber : le premier compare-and-swap réussi prend effet, l'autre échoue et recommence ; Rocq prouve la correction par points de linéarisation et des bornes d'avancement, sur un modèle à cohérence séquentielle seulement" src="docs/img/how-it-works.fr.svg" width="640">
+</p>
 
 ## Ce qui est prouvé
 
