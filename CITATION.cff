@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it using the metadata from this file."
+type: software
+title: "aizelin-lockfree"
+abstract: "Lock-free stack and queues proved in Rocq (model only, no code)."
+authors:
+  - name: "The Aizelin authors"
+license: Apache-2.0
+repository-code: "https://github.com/aizelin/aizelin-lockfree"
+keywords:
+  - lock-free
+  - concurrency
+  - linearizability
+  - formal verification
+  - Rocq
