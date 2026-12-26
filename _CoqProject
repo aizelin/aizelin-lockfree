@@ -8,3 +8,5 @@ spec/Progress.v
 spec/Msq.v
 spec/ProgressMsq.v
 spec/TestMsq.v
+spec/HerlihyWing.v
+spec/TestHerlihyWing.v

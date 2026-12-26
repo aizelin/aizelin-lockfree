@@ -426,9 +426,11 @@ Theorem abstraction_correct ls c : run ls c ->
   length (ab c) = wr c - rd c /\ forall i, i < length (ab c) -> nth_error (ab c) i = Some (buf c ((rd c + i) mod N)).
 Proof. intro R; pose proof (inv_run _ _ R) as I; exact (conj (i_len c I) (i_win c I)). Qed.
 
-(* capacité : la file n'a jamais plus de N éléments *)
-Theorem capacity ls c : run ls c -> length (ab c) <= N.
-Proof. intro R; pose proof (inv_run _ _ R) as I; rewrite (i_len c I); exact (i_cap c I). Qed.
+(* capacité, sur les compteurs de l'anneau : le producteur n'a jamais plus de [N] cases d'avance sur le consommateur, qui ne
+   le dépasse jamais.  Sur la file fantôme seule l'énoncé ne dirait rien du programme ([qapply] refuse par construction de
+   dépasser [N]) ; contre-épreuve dans TestSpsc.v. *)
+Theorem capacity ls c : run ls c -> rd c <= wr c /\ wr c - rd c <= N.
+Proof. intro R; pose proof (inv_run _ _ R) as I; exact (conj (i_le c I) (i_cap c I)). Qed.
 
 (* 3. Protocole par fil : Call, puis Lin de la même opération, puis Ret du même résultat, cycliquement. *)
 Inductive pend := PIdle | PCalled (o : qop) | PLined (o : qop) (r : qres).

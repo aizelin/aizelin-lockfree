@@ -2,7 +2,7 @@
    entrelacements d'un producteur et d'un consommateur à scripts bornés.  L'exploration est une recherche en largeur
    avec ensemble d'états vus ; à chaque transition elle vérifie l'invariant en clair (compteurs, fenêtre de l'anneau
    égale à la file fantôme, états des fils) et que chaque point de linéarisation est un pas de la file séquentielle. *)
-From Stdlib Require Import List Arith Bool.
+From Stdlib Require Import List Arith Bool Lia.
 Import ListNotations.
 From AizelinLockfree Require Import Spsc ProgressSpsc.
 
@@ -56,6 +56,22 @@ Example t5 :
   count_who Producer ls = 5 /\ existsb (retof Producer) ls = false
   /\ fst (exec 2 c [(Producer, 1)]) = [LRet Producer Ack].
 Proof. vm_compute. repeat split; reflexivity. Qed.
+
+(* contre-épreuve de [capacity] : le même programme où le producteur enfile sans tester si la file est pleine *)
+Definition stepI_nofull (N : nat) (c : cfg) (t : role) (i : nat) : option (lab * cfg) :=
+  match th c t with
+  | Run (Enq v) (EnH w) => Some (LTau t, setth c t (Run (Enq v) (EnW w)))
+  | _ => stepI N c t i
+  end.
+Definition exec_nofull (N : nat) (c : cfg) (s : list (role * nat)) : cfg :=
+  fold_left (fun c x => match stepI_nofull N c (fst x) (snd x) with Some (_, c') => c' | None => c end) s c.
+
+(* anneau de capacité 1, deux enfilages sans défilage : la conclusion de [capacity] est fausse ([wr - rd = 2]) et la valeur 1
+   est écrasée, alors que la file fantôme reste de longueur 1 *)
+Example t_sans_test_plein :
+  let c := exec_nofull 1 init (sched [(Producer, 1)] ++ sched [(Producer, 2)]) in
+  rd c = 0 /\ wr c = 2 /\ buf c 0 = 2 /\ ab c = [1] /\ ~ (rd c <= wr c /\ wr c - rd c <= 1).
+Proof. vm_compute. repeat split. intros [_ H]. lia. Qed.
 
 (* ---------- 2. exploration exhaustive ---------- *)
 Definition list_eqb (a b : list nat) : bool := if list_eq_dec Nat.eq_dec a b then true else false.
