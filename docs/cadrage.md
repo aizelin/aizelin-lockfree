@@ -9,14 +9,31 @@ Pile de Treiber, puis file SPSC bornée, puis progression de Treiber, puis file 
 - `inv_run` : invariant sur toute exécution ; `abstraction_correct` : la liste chaînée depuis la tête est la pile fantôme.
 - `lin_legal` : à chaque point de linéarisation, le résultat rendu est celui de la pile séquentielle sur la pile fantôme.
 - `history_legal` : la suite des points de linéarisation, rejouée depuis la pile vide, est une exécution séquentielle légale qui aboutit à la pile fantôme.
-- `protocol` : pour chaque fil, les événements suivent Call, Lin (même opération), Ret (même résultat), cycliquement. Le point de linéarisation d'une opération est donc entre son appel et son retour : si un retour précède un appel, le point du premier précède celui du second. Avec `history_legal`, l'argument des points de linéarisation donne la linéarisabilité au sens de Herlihy et Wing ; ce dernier pas n'est pas formalisé en Rocq.
+- `protocol` : pour chaque fil, les événements suivent Call, Lin (même opération), Ret (même résultat), cycliquement. Le point de linéarisation d'une opération est donc entre son appel et son retour : si un retour précède un appel, le point du premier précède celui du second. Avec `history_legal`, l'argument des points de linéarisation donne la linéarisabilité au sens de Herlihy et Wing (`TreiberHW.linearizable`, section suivante).
+
+## Histoires d'appels et de retours (`spec/HerlihyWing.v`, sans axiome)
+Une histoire est une suite d'appels et de réponses. Elle est `linearizable` s'il existe des réponses à ajouter à la fin et une histoire séquentielle légale telles que la complétion (appels sans réponse retirés) ait les mêmes sous-histoires par fil que l'histoire séquentielle, et que son ordre temps réel (`prec`) y soit inclus.
+- Opération en cours : si elle est linéarisée, sa réponse est ajoutée ; sinon son appel est retiré. L'ordre temps réel est celui de la complétion : un appel retiré n'est pas dans l'histoire séquentielle.
+- Fil réutilisé : une opération est nommée par son fil et son rang dans ce fil.
+- `lp_linearizable` : lemme générique, à partir du protocole par fil et de la légalité de la suite des points. Pour l'ordre, dans tout préfixe et pour chaque fil : réponses ≤ points ≤ appels.
+- Instances : `TreiberHW`, `SpscHW` (fils = rôles, tout `N > 0`), `MsqHW` ; dans chacune, `well_formed` et `linearizable` pour toute exécution depuis l'état initial.
 
 ## File SPSC (`spec/Spsc.v`, sans axiome)
 Anneau de `N` cases `buf`, compteurs non bornés `rd` (écrit par le seul consommateur) et `wr` (écrit par le seul producteur) ; case de l'indice `i` : `i mod N` (le débordement des mots machine n'est pas modélisé). Pas atomiques : lecture d'un compteur, lecture ou écriture d'une case. Fantôme `ab` : file séquentielle de capacité `N` (`qapply`, un enfilage sur file pleine rend `Full`). Points de linéarisation : écriture de `wr` (enfilage réussi), lecture de `rd` qui voit `wr - rd >= N` (file pleine), lecture de `wr` égale à `rd` (défilage vide), écriture de `rd` (défilage réussi).
 - Invariant : `rd <= wr <= rd + N`, `length ab = wr - rd`, `ab[i] = buf[(rd + i) mod N]`, plus un invariant par état de chaque fil (le producteur écrit une case hors de la fenêtre ; le consommateur lit une case de la fenêtre).
-- `inv_run`, `lin_legal`, `history_legal`, `abstraction_correct`, `capacity`, `protocol` (rôles `Producer`/`Consumer`) : mêmes énoncés que pour Treiber.
+- `inv_run`, `lin_legal`, `history_legal`, `abstraction_correct`, `protocol` (rôles `Producer`/`Consumer`) : mêmes énoncés que pour Treiber.
+- `capacity` : sur les compteurs, `rd ≤ wr` et `wr - rd ≤ N` (faux sans le test de file pleine, `spec/TestSpsc.v`).
 - Discipline d'écriture : `rd` ne change qu'au point de linéarisation d'un défilage réussi, `wr` qu'à celui d'un enfilage réussi, l'anneau n'est écrit que par le producteur (`rd_written_by_consumer`, `wr_written_by_producer`, `ring_written_by_producer`). Ce sont les obligations à reprendre en mémoire faible : écriture de case en relaxed avant un release sur `wr`, lecture de `wr` en acquire (et symétriquement pour `rd`).
 - Tests (`spec/TestSpsc.v`) : exploration en largeur de tous les entrelacements d'un producteur et d'un consommateur à scripts bornés, ensemble d'états vus par table de hachage ; vérifie à chaque pas l'invariant en clair et que chaque point de linéarisation est un pas de la file séquentielle.
+
+## File SPSC en release/acquire (`spec/SpscRA.v`, sans axiome)
+Mémoire opérationnelle à vues, sans promesses. Chaque compteur a une suite de messages (valeur, vue) ; une lecture atomique choisit un message quelconque, pas plus ancien que ce que le fil connaît ; une lecture acquire apprend la vue du message, qui n'est celle de l'écrivain que si l'écriture est release. Une vue compte aussi les écritures et les lectures connues de chaque case : lire une case sans connaître toutes ses écritures, ou l'écrire sans connaître tous ses accès, est une course et mène à l'état `Fault`.
+- Programme : lecture relâchée de son propre compteur, lecture acquire de celui de l'autre, accès non atomique à la case, écriture release de son compteur. Les quatre ordres entre fils sont un paramètre (`orders`) ; les théorèmes portent sur `RA`.
+- Invariant : toute vue (d'un fil ou d'un message) qui connaît la valeur `n` d'un compteur connaît les accès aux cases des `n` premiers éléments (`Good`, compte `cnt`). La fenêtre de l'anneau a au plus `N` éléments, donc aucun accès inconnu ne touche la case visée, y compris après le retour au début.
+- `no_race`, `fifo_prefix`, `counters`, `never_blocked`, `protocol` : toute exécution depuis l'état initial, tout `N > 0`.
+- `empty_meaning`, `full_meaning` : `Empty` dit que tous les enfilages connus du consommateur sont défilés, `Full` que le producteur ne connaît que « enfilés − `N` » défilages. Une réponse peut être périmée par rapport à l'autre fil (`stale_empty`, `stale_full`) : la linéarisabilité dans l'ordre de la trace n'est pas énoncée ici.
+- Exclu : cycles de l'ordre du programme et de la provenance des lectures (prise en compte tardive d'une écriture), comme dans RC11 ; barrières, accès seq_cst, lecture-modification-écriture, absents du programme ; débordement des compteurs. Une écriture atomique va à la fin de l'ordre de modification, sans perte pour un compteur à un seul écrivain (`writer_sees_last`).
+- Tests (`spec/TestSpscRA.v`) : retour au début (`wrap_witness`) ; un seul accès relâché parmi les quatre suffit à atteindre une course (`relaxed_publish_races`, `relaxed_wr_load_races`, `relaxed_release_races`, `relaxed_rd_load_races`).
 
 ## Progression de Treiber (`spec/Progress.v`, sans axiome)
 Potentiel `phi h s` d'un fil dans l'état `s` pour la tête `h` : 4 (résultat à rendre), 3 (au repos), 2 (avant la lecture de la tête), 1 ou 4 (tête lue égale ou non à la tête courante, avant allocation ou lecture de nœud), 0 ou 3 (avant un CAS qui réussirait ou échouerait). Sans point de linéarisation la tête ne change pas et chaque pas d'un fil fait baisser son potentiel d'au moins 1 (un CAS qui échoue renvoie au chargement de la tête, de potentiel plus bas).
@@ -33,7 +50,16 @@ Sans attente. `mu s` borne les pas qu'un fil dans l'état `s` peut encore faire,
 
 ## Choix de modèle
 - Un nœud est alloué à chaque tentative de push (écrit une fois, jamais modifié) : le tas est monotone, l'invariant se réduit à une liste chaînée inductive (`Stk`), sans mutation de nœud privé ni raisonnement d'acyclicité. La variante classique (un nœud alloué une fois, champ suivant réécrit à chaque tentative) demande un invariant de nœud privé en plus.
-- Pas de libération ni de réutilisation d'adresse : pas d'ABA. La reprise de mémoire (pointeurs de danger, époques) est hors périmètre.
+- `spec/Treiber.v` ne libère ni ne réutilise d'adresse : pas d'ABA. La réutilisation est traitée par `spec/Aba.v` (section suivante). La reprise de mémoire rendue au système (pointeurs de danger, époques) est hors périmètre.
+
+## Réutilisation des nœuds et ABA (`spec/Aba.v`, sans axiome)
+Programme et étiquettes de `Treiber.v`, plus un allocateur : une liste libre et une adresse fraîche. L'allocation prend un nœud libre quelconque (choix de l'ordonnanceur) ou une adresse fraîche. Un pop réussi rend son nœud par un pas séparé ; un push dont le CAS échoue rend son nœud privé. La tête est lue avec un compteur, incrémenté à chaque CAS réussi ; le paramètre `ver` dit si le CAS compare l'adresse seule ou la paire.
+- Hypothèses : compteur non borné ; CAS sur la paire en un pas ; mémoire à type stable (un nœud libéré reste lisible et n'est jamais rendu au système) ; lecture (valeur, suivant) en un pas, écriture en un pas ; allocation et libération atomiques (allocateur idéal) ; adresses en nombre illimité ; consistance séquentielle.
+- Fautif (`ver = false`, `spec/TestAba.v`) : push 1, push 2 ; le fil 1 lit la tête n2 et son suivant n1 ; le fil 0 dépile deux fois puis empile 3 dans n2 ; le CAS du fil 1 réussit, rend 2 une seconde fois et place en tête le nœud libre n1. L'histoire n'est pas linéarisable : dans toute histoire linéarisable de la pile, une valeur n'est pas rendue plus souvent qu'empilée (`linearizable_count`).
+- Invariant (`ver = true`) : la chaîne depuis la tête porte la pile abstraite ; chaîne et liste libre sans doublon ; un nœud tenu par un fil n'est dans aucune des deux et n'a qu'un détenteur ; un fil qui a lu le compteur `g` a `g <= tag`, et `g = tag` entraîne que la tête et le nœud lus sont inchangés.
+- `rinv_run`, `lin_legal`, `history_legal`, `protocol`, `linearizable` (par `lp_linearizable`), `memory_safety`, `never_blocked`.
+- Témoin : le même ordonnancement avec le compteur ; le nœud n2 porte 2, puis 3, puis 4, et le CAS en retard échoue.
+- Non traité : progression, débordement du compteur, C11, libération vers le système.
 
 ## File de Michael-Scott (`spec/Msq.v`, sans axiome)
 Mémoire : tas de nœuds (valeur, suivant), pointeurs `hd` (tête : nœud factice déjà consommé) et `tl` (queue, éventuellement en retard). Un nœud est alloué une fois avec un suivant nul ; son suivant passe une seule fois de nul à une adresse (CAS de l'enfilage) ; sa valeur ne change jamais. Fantômes : `ns` (nœuds chaînés depuis le factice, dans l'ordre) et `ab` (file abstraite). Pas atomiques : allocation, lecture de `tl`, d'un suivant, d'une tête, d'une valeur, CAS sur le suivant du dernier nœud, CAS sur `tl`, CAS sur `hd`.
@@ -51,10 +77,12 @@ Sans verrou, depuis tout état accessible. La queue est en retard d'au plus un n
 - Pas d'attente bornée par fil (sans verrou, pas sans attente) ; segments finis seulement.
 
 ## Pont vers C11
-Hors périmètre, non prouvé. Ce que le modèle isole pour une preuve ultérieure : les nœuds sont écrits une fois avant publication (`nodes_write_once`) et la seule case partagée modifiée est la tête, aux seuls points de linéarisation (`head_changes_only_at_lin`). En C11, il faudrait : lecture de tête en acquire, CAS en release (au moins), écritures de nœud non atomiques avant le CAS ; la relation happens-before du release vers l'acquire rend les lectures de nœud sans course. Une preuve complète passe par une logique de séparation pour C11 (Iris/iRC11) ou par un modèle axiomatique de la preuve des événements ; non commencée.
+File SPSC : sûreté prouvée dans le modèle release/acquire de `spec/SpscRA.v`. La correspondance de ce modèle avec C11 (ou RC11) et avec un code C compilé n'est pas prouvée.
+
+Pile de Treiber et file de Michael-Scott : hors périmètre, non prouvé. Ce que le modèle isole pour une preuve ultérieure : les nœuds sont écrits une fois avant publication (`nodes_write_once`) et la seule case partagée modifiée est la tête, aux seuls points de linéarisation (`head_changes_only_at_lin`). En C11, il faudrait : lecture de tête en acquire, CAS en release (au moins), écritures de nœud non atomiques avant le CAS ; la relation happens-before du release vers l'acquire rend les lectures de nœud sans course. Une preuve complète passe par une logique de séparation pour C11 (Iris/iRC11) ou par un modèle axiomatique de la preuve des événements ; non commencée.
 
 ## État de l'art
 Vérifications manuelles de Treiber, Michael-Scott et de files MPMC sous C11 par Iris/iRC11 (PLDI 2024 et 2025) ; aucun outil de synthèse trouvé.
 
 ## Suite possible
-Progression en exécution infinie (flux), variante à nœud réutilisé, pont C11 de la file SPSC.
+Progression en exécution infinie (flux), progression de la variante à nœuds réutilisés, lecture-modification-écriture dans le modèle release/acquire puis pile de Treiber, linéarisabilité faible (ordre happens-before) de la file SPSC.
