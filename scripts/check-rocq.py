@@ -7,7 +7,10 @@
                                           (noyau, Definitional UIP, Declare ML Module, avertissements qui gardent les axiomes) ;
                                           les mots sont refusés où qu'ils soient dans la phrase, quel que soit le préfixe ;
                                           commentaires et chaînes sont ignorés.  Load, Reset, Back, BackTo, Undo et Restart
-                                          sont refusés en tête de commande : ils faussent le suivi des sections.
+                                          sont refusés en tête de commande : ils faussent le suivi des sections.  Include et <+
+                                          sont refusés partout : appliqués à un type de module, ils déclarent ses paramètres
+                                          comme axiomes.  Timeout est
+                                          refusé partout : « Timeout 5Load » se lit comme « Timeout 5 Load ».
   check-rocq.py sortie F.v SORTIE [AXIOME...]
                                           SORTIE est la sortie standard de la compilation de F.v : autant de réponses que de
                                           commandes Print Assumptions dans F.v, et aucun axiome hors de la liste AXIOME.
@@ -17,14 +20,15 @@ import sys
 
 # préfixes de commande : ne sert qu'à reconnaître le début d'une phrase (Section, Module, Print Assumptions)
 ATTR = re.compile(r"^(?:[\s\-+*{}]|#\[[^\]]*\]|(?:Local|Global|Export|Polymorphic|Monomorphic|Cumulative|NonCumulative|"
-                  r"Private|Program|Time|Instructions|Profile|Redirect|Fail|Succeed)\b|Timeout\s+\d+)*")
+                  r"Private|Program|Time|Instructions|Profile|Redirect|Fail|Succeed)\b|Timeout\s+\d\w*)*")
 AXIOM = re.compile(r"\b(?:Axioms?|Parameters?|Conjectures?|Symbols?|Primitive(?!\s+Projections\b)|Rewrite\s+Rules?|"
                    r"Declare\s+(?:Instance|(?:ML\s+)?Module|Morphism))\b")
 LOCAL = re.compile(r"\b(?:Variables?|Hypothes[ie]s|Context)\b")
 HOLE = re.compile(r"\b(?:Admitted|admit|give_up|bypass_check)\b")
 UNSAFE = re.compile(r"Unset\s+(?:Guard|Positivity|Universe)\s+Checking\b|Set\s+Type\s+In\s+Type\b|Set\s+Definitional\s+UIP\b|"
-                    r"Admit\s+Obligations\b")
+                    r"Admit\s+Obligations\b|\bTimeout\b")
 REPLAY = re.compile(r"(?:Load|Reset|Back|BackTo|Undo|Restart)\b")   # rejouent ou annulent des phrases, ou lisent un autre fichier
+INCLUDE = re.compile(r"\bInclude(?![\w'])|<\+")
 GENERALIZABLE = re.compile(r"\bGeneralizable\s+(?:(?:All|No)\s+)?Variables?\b")
 WARNINGS = re.compile(r"\bSet\s+Warnings\b|\bwarnings?\s*=")
 # avertissements (et catégories) dont la désactivation laisse passer un axiome
@@ -68,8 +72,11 @@ def muted(text):
     return None
 
 
-def replay(raw):
-    """Commande de REPLAY en tête de la phrase ou après une accolade ouvrante, ou None."""
+def command(raw):
+    """Include ou <+ dans la phrase, ou commande REPLAY en tête ou après une accolade ouvrante, ou None."""
+    hit = INCLUDE.search(raw)
+    if hit:
+        return hit[0]
     for part in raw.split("{"):
         hit = REPLAY.match(part, ATTR.match(part).end())
         if hit:
@@ -106,7 +113,7 @@ def sources(paths):
             hit = AXIOM.search(raw) or HOLE.search(raw) or UNSAFE.search(raw)
             if not hit and "Section" not in blocks:
                 hit = LOCAL.search(GENERALIZABLE.sub(" ", raw))
-            found = hit[0] if hit else replay(raw) or (WARNINGS.search(raw) and muted(original))
+            found = hit[0] if hit else command(raw) or (WARNINGS.search(raw) and muted(original))
             if found:
                 errors.append(f"{path}:{line} : {' '.join(found.split())}")
     return errors
