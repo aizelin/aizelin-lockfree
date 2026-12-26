@@ -4,6 +4,8 @@ spec/TestTreiber.v
 spec/Spsc.v
 spec/ProgressSpsc.v
 spec/TestSpsc.v
+spec/SpscRA.v
+spec/TestSpscRA.v
 spec/Progress.v
 spec/Msq.v
 spec/ProgressMsq.v
